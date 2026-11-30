@@ -39,6 +39,25 @@ PATTERNS = {
 RULES = {name: re.compile(pattern.encode(), re.I) for name, pattern in PATTERNS.items()}
 
 
+def _matches(rule, pattern, relative, contents):
+    path = os.fsencode(relative)
+    # A repository-relative entry can identify a forbidden root only at its
+    # start. File bodies and symlink targets may contain paths anywhere.
+    name_match = (pattern.match(b"/" + path) if rule == "internal absolute path"
+                  else pattern.search(path))
+    return name_match or pattern.search(contents)
+
+
+def test_absolute_path_boundaries():
+    rule = "internal absolute path"
+    pattern = RULES[rule]
+    assert not _matches(rule, pattern, Path("roboworld100", "data", "contracts.py"), b"")
+    for root in (b"j" + b"fs", b"data", b"data2", b"home"):
+        absolute = b"/" + root + b"/private"
+        assert _matches(rule, pattern, Path("package.py"), b"path = " + absolute)
+        assert _matches(rule, pattern, Path(os.fsdecode(absolute[1:])), b"")
+
+
 def test_release_tree():
     violations = []
     for directory, dirs, files in os.walk(ROOT, onerror=_raise_walk_error):
@@ -59,7 +78,7 @@ def test_release_tree():
             if path.suffix.lower() in FORBIDDEN_SUFFIXES and not path.is_dir():
                 violations.append(f"{relative}: forbidden file extension")
             for rule, pattern in RULES.items():
-                if pattern.search(os.fsencode(relative)) or pattern.search(contents):
+                if _matches(rule, pattern, relative, contents):
                     violations.append(f"{relative}: {rule}")
     assert not violations, "\n" + "\n".join(violations)
 

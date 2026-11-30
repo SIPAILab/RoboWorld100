@@ -1,0 +1,5 @@
+platform: Finger
+action_dim: 20
+rate_hz: 15
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/finger
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/finger

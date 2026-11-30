@@ -12,17 +12,20 @@ license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = ["numpy", "pyyaml"]
 
 [project.optional-dependencies]
-data = ["pyarrow", "h5py"]
+data = ["pyarrow", "h5py", "opencv-python-headless", "mcap", "av", "protobuf"]
 eval = ["torch", "torchvision", "torch-fidelity"]
 idm = ["torch", "transformers"]
 robometer = ["torch", "transformers", "accelerate"]
-ego = ["opencv-python-headless", "scipy"]
+ego = ["opencv-python-headless", "scipy", "mcap", "av", "smplx", "chumpy", "ultralytics", "torch", "torchvision", "huggingface-hub", "lerobot"]
 policy = ["lerobot[pi]"]
 dev = ["pytest>=7", "ruff"]
 
 [tool.setuptools.packages.find]
 include = ["roboworld100*"]
 namespaces = false
+
+[tool.setuptools.package-data]
+"roboworld100.data.ego_reconstruction" = ["assets_manifest.json"]
 
 [tool.setuptools.data-files]
 "share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]

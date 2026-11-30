@@ -1,0 +1,5 @@
+platform: Tianji
+action_dim: 16
+rate_hz: 10
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/tianji
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/tianji

@@ -1,0 +1,7 @@
+platform: Ego
+action_dim: 57
+rate_hz: 15
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/ego
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/ego
+reconstruction_input_dir: ${ROBOWORLD100_DATA_ROOT}/captures/ego
+reconstruction_output_dir: ${ROBOWORLD100_DATA_ROOT}/raw/ego

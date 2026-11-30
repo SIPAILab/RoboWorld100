@@ -1,0 +1,5 @@
+platform: Flexiv
+action_dim: 16
+rate_hz: 30
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/flexiv
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/flexiv

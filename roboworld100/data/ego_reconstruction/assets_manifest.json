@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "implementation": "roboworld100",
+  "assets": [
+    {
+      "name": "detector",
+      "path": "weights/detector/detector.pt",
+      "size": 53582271,
+      "sha256": "5ef3df44e42d2db52d4ffe91f83a22ce9925e2acc9abebf453f2c5d22e380033"
+    },
+    {
+      "name": "hggt",
+      "path": "weights/hggt/pytorch_model.bin",
+      "size": 5471898175,
+      "sha256": "247f7c9b387d9065daf59b99ceb161f2f7a504053187dc8b503291d1d5de9efe",
+      "source": "https://huggingface.co/catmint123/HGGT"
+    },
+    {
+      "name": "mano-right",
+      "path": "weights/mano/MANO_RIGHT.pkl",
+      "size": 3821356,
+      "sha256": "45d60aa3b27ef9107a7afd4e00808f307fd91111e1cfa35afd5c4a62de264767",
+      "source": "https://mano.is.tue.mpg.de/"
+    }
+  ]
+}

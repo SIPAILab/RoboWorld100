@@ -1,0 +1,7 @@
+platform: Gripper
+action_dim: 20
+rate_hz: 15
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/gripper
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/gripper
+left_gripper_range: [0.0, 0.1]
+right_gripper_range: [0.0, 0.1]

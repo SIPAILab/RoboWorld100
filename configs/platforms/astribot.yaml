@@ -1,0 +1,5 @@
+platform: Astribot
+action_dim: 25
+rate_hz: 30
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/astribot
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/astribot

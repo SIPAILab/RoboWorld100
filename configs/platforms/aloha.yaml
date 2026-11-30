@@ -1,0 +1,5 @@
+platform: ALOHA
+action_dim: 14
+rate_hz: 30
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/aloha
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/aloha

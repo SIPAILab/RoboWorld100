@@ -14,3 +14,9 @@ RoboWorld100's Apache License 2.0 covers its original release code. The catalog 
 | OpenPI and π0.5, Physical Intelligence | The OpenPI source carries Apache License 2.0. OpenPI also supplies the Gemma Terms of Use. The inspected LeRobot π0.5 base checkpoint declares `gemma` in its model card. | [OpenPI license files](https://github.com/Physical-Intelligence/openpi) and [LeRobot π0.5 model card](https://huggingface.co/lerobot/pi05_base). |
 | InceptionV3 for frame FID, torch-fidelity | Apache License 2.0 for torch-fidelity, copyright 2020 Anton Obukhov. Its extractor credits pytorch-fid and identifies the original TensorFlow Inception weights as Apache-2.0. | Distribution `LICENSE.md` and `feature_extractor_inceptionv3.py` in [torch-fidelity](https://github.com/toshas/torch-fidelity). |
 | Kinetics-400 R3D-18 for FVD, torchvision | BSD 3-Clause License for torchvision, copyright 2016 Soumith Chintala. Its video ResNet definition identifies the external `KINETICS400_V1` checkpoint. The inspected code license establishes terms for the library only. | Distribution `LICENSE` and `models/video/resnet.py` in [torchvision](https://github.com/pytorch/vision). |
+
+## Six-camera hand reconstruction
+
+The Ego reconstruction modules are adapted from Ego6 Hand Kit revision `cf61644c0179e683b6f40b04b7ef03522a31a3af`. The kit's notices report that it had no owner-selected top-level license. Confirm the grant for these modules before public distribution. The detector has a known checkpoint digest and its source and redistribution terms require separate confirmation.
+
+HGGT loads from an external checkout. The kit also added checkpoint validation to the audited HGGT loader. The [patch record](third_party/patches/hggt/README.md) identifies that change. The detector, HGGT checkpoint and licensed MANO model are supplied separately.

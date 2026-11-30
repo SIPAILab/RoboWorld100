@@ -1,0 +1,5 @@
+platform: Simulation
+action_dim: 14
+rate_hz: 25
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/simulation
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/simulation

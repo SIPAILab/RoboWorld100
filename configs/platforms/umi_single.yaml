@@ -1,0 +1,5 @@
+platform: UMI Single
+action_dim: 10
+rate_hz: 15
+input_dir: ${ROBOWORLD100_DATA_ROOT}/raw/umi_single
+output_dir: ${ROBOWORLD100_DATA_ROOT}/prepared/umi_single

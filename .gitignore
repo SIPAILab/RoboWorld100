@@ -13,6 +13,7 @@ third_party/repos/
 outputs/
 checkpoints/
 data/
+!/roboworld100/data
 *.pt
 *.pth
 *.ckpt

@@ -1,0 +1,33 @@
+--- a/hggt/utils/hf_load.py
++++ b/hggt/utils/hf_load.py
+@@ -29,7 +29,29 @@
+         enable_mano=True,
+         mano_qk_norm=mano_qk_norm,
+     )
+-    model.load_state_dict(model_state, strict=False)
++    incompatible = model.load_state_dict(model_state, strict=False)
++    loaded_keys = set(model.state_dict()).intersection(model_state)
++    required_prefixes = ("aggregator.", "camera_head.", "mano_head.")
++    missing_components = [
++        prefix.rstrip(".")
++        for prefix in required_prefixes
++        if not any(key.startswith(prefix) for key in loaded_keys)
++    ]
++    if missing_components:
++        raise RuntimeError(
++            "HGGT checkpoint is incompatible; no weights loaded for "
++            + ", ".join(missing_components)
++        )
++    if incompatible.missing_keys:
++        critical_missing = [
++            key
++            for key in incompatible.missing_keys
++            if key.startswith(required_prefixes)
++        ]
++        if critical_missing:
++            raise RuntimeError(
++                f"HGGT checkpoint is missing {len(critical_missing)} runtime parameters"
++            )
+     return model.eval().to(device)
+ 
+ 
