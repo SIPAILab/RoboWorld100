@@ -13,7 +13,7 @@ dependencies = ["numpy", "pyyaml"]
 
 [project.optional-dependencies]
 data = ["pyarrow", "h5py", "opencv-python-headless", "mcap", "av", "protobuf"]
-eval = ["torch", "torchvision", "torch-fidelity"]
+eval = ["torch", "torchvision", "torch-fidelity", "torchmetrics", "scikit-image", "scipy"]
 idm = ["torch", "transformers"]
 robometer = ["torch", "transformers", "accelerate"]
 ego = ["opencv-python-headless", "scipy", "mcap", "av", "smplx", "chumpy", "ultralytics", "torch", "torchvision", "huggingface-hub", "lerobot"]
@@ -29,6 +29,7 @@ namespaces = false
 "roboworld100.data.ego_reconstruction" = ["assets_manifest.json"]
 
 [tool.setuptools.data-files]
+"share/roboworld100/configs/eval" = ["configs/eval/*.yaml", "configs/eval/*.json"]
 "share/roboworld100/configs/models" = ["configs/models/*.yaml"]
 "share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]
 "share/roboworld100/catalog/splits" = ["catalog/splits/README.md"]

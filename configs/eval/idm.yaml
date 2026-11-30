@@ -1,0 +1,45 @@
+# Freeze checkpoint and training normalization for both visual streams.
+# independent_gripper excludes the audited selection captures from IDM scoring only.
+# The full evaluation cohort is 8 tasks x 20 captures. The disjoint cohort is
+# 8 x 15. Identity, never window error or gripper value, determines inclusion.
+# Reference-RGB accuracy validation compares frozen predictions to source labels
+# on capture-disjoint splits, with original masks and label provenance. Its audit
+# uses 20,000 within-task capture draws (seed 20261113). Paired GT-vs-generated
+# stability uses 10,000 draws with seed 42.
+idm:
+  encoder: ${RW100_SIGLIP2_ENCODER}
+  independent_gripper: false
+  platforms:
+    aloha:
+      checkpoint: ${RW100_ALOHA_IDM}
+      sha256: b0db9bf56503a3d5497b99c870dc993c54ba1d35ee9eb6b12ac538cba2283664
+    tianji:
+      checkpoint: ${RW100_TIANJI_IDM}
+      sha256: 105f34863b08a0f094ee4040ca65a89ee73e80b74c70b3e5267a349626dbb35b
+    flexiv:
+      checkpoint: ${RW100_FLEXIV_IDM}
+      sha256: bf23a812624837ad02ea10bfb40160659385b60da891fdf568caaa58a5a966ef
+    astribot:
+      checkpoint: ${RW100_ASTRIBOT_IDM}
+      sha256: ccab2e25d520f519c7e0e7acd336f08b70bf2721529acde36da18f2e1d874476
+    finger:
+      checkpoint: ${RW100_FINGER_IDM}
+      sha256: ccb55fd9eb1696d9320e3914cdd0693089421ed68ae8ec07d679c271f03e3d9c
+      stats: ${RW100_FINGER_STATS}
+      stats_sha256: 4a6905e5282549d50d50ec0b868af56f559507569be907c4e2c04bd9ef98e44e
+    gripper:
+      checkpoint: ${RW100_GRIPPER_IDM}
+      sha256: 0ea1cc302ef16d991e051f1fcb525a32e3061689d5891918327cd4c4f295391b
+      stats: ${RW100_GRIPPER_STATS}
+      stats_sha256: e58e66808c720aa3c7b2dbf149a84a576334ddaa4294879bb7129c8b33186cac
+    umi_single:
+      checkpoint: ${RW100_UMI_SINGLE_IDM}
+      sha256: 4a6d45b33832f700aab2355edf65884bc7e548592a5eca0ed1297bad01d96293
+    ego:
+      checkpoint: ${RW100_EGO_IDM}
+      sha256: c0688599386cebb744750dacb3289451e9ad50bd9e115abcbcf556064fb1342c
+      detector: ${RW100_EGO_HAND_DETECTOR}
+      detector_sha256: 5ef3df44e42d2db52d4ffe91f83a22ce9925e2acc9abebf453f2c5d22e380033
+    simulation:
+      checkpoint: ${RW100_SIMULATION_IDM}
+      sha256: d4dd7391d15abc8e638c0c045369d163507545bd1357d5cd8f3392e8a3bf9a75

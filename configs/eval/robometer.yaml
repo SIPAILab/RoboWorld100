@@ -1,0 +1,3 @@
+# Robometer-4B revision beef63bc914c5c189329d49c6d712d96d632aa34.
+robometer:
+  checkpoint: ${RW100_ROBOMETER_CHECKPOINT}

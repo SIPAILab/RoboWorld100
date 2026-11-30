@@ -58,6 +58,7 @@ def export_split(args, data, sampler, *, keep_initial, canvas=model_canvas):
             else:
                 with np.load(source, allow_pickle=False) as archive:
                     labels = archive["actions"]
+            stored_shape = list(gt.shape[1:])
             gt = canvas(args.platform, gt)
             if labels.shape != (len(gt) - 1, task["action_dim"]):
                 raise ValueError("Action shape differs from the platform contract")
@@ -78,6 +79,8 @@ def export_split(args, data, sampler, *, keep_initial, canvas=model_canvas):
                 platform=args.platform,
                 prompt=task["prompt"],
                 frames=len(gt),
+                stored_shape=stored_shape,
+                resolution=list(gt.shape[1:3]),
                 checkpoint=str(args.checkpoint),
                 fps=task["fps"],
                 chunks=chunks,

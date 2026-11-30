@@ -1,0 +1,7 @@
+# Each distribution pools trajectories from one model, task and split.
+video:
+  device: cuda
+  frame_fid: true
+  fvd: true
+  frame_fid_weights: ${RW100_INCEPTION_WEIGHTS}
+  fvd_weights: ${RW100_KINETICS_R3D18_WEIGHTS}
