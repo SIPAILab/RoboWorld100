@@ -38,6 +38,8 @@ Preparation fits per-coordinate 1st and 99th percentiles on **training transitio
 
 ## Ego six-camera reconstruction
 
+Before reconstruction, obtain the WiLoR hand detector (`detector.pt`, CC BY-NC-ND 4.0), the HGGT checkpoint, and the research-only MANO right-hand model from their upstream sources. RoboWorld100 does not redistribute these weights. The WiLoR YOLO detector loads the optional `ultralytics` runtime (AGPL-3.0 or commercial license) when it runs. [Download WiLoR detector.pt](https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt) · [Asset paths and verification](checkpoints_and_data.md) · [Third-party notices](../THIRD_PARTY_NOTICES.md)
+
 1. Supply a single MCAP or directory of captures to `scripts/reconstruct_ego_hands.py` via `--input-dir` and choose a reconstruction root via `--output-dir`. Use `--input-has-vio` for captures with poses, or configure the external VIO Docker image via `--docker-image`. Match six image streams and visual-inertial odometry by timestamp and sample the synchronized timeline at 15 Hz.
 2. Track left and right hands per camera. Calibrated Double Sphere projections turn detections into virtual pinhole crops. HGGT estimates pose and shape from multiple views, and MANO produces the hand mesh and 21 joints. The reconstruction uses an episode-level hand shape and fits hand placement against calibrated observations in the VIO world frame.
 3. Camera 2 supplies model RGB. The motion camera frame uses the midpoint of cameras 2 and 3. The condition concatenates 9D camera motion, right wrist motion and 15 fingertip coordinates, then the corresponding left-hand values. Fingertips use the endpoint wrist frame.

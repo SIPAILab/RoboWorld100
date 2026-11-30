@@ -6,7 +6,8 @@
       "name": "detector",
       "path": "weights/detector/detector.pt",
       "size": 53582271,
-      "sha256": "5ef3df44e42d2db52d4ffe91f83a22ce9925e2acc9abebf453f2c5d22e380033"
+      "sha256": "5ef3df44e42d2db52d4ffe91f83a22ce9925e2acc9abebf453f2c5d22e380033",
+      "source": "https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt"
     },
     {
       "name": "hggt",

@@ -1,7 +1,11 @@
+import json
+from urllib.parse import urlsplit
+
 import numpy as np
 import pytest
 
 from roboworld100.data.contracts import ego_action_57d
+from roboworld100.data.ego_reconstruction.assets import ASSET_MANIFEST
 from roboworld100.data.ego_reconstruction.geometry import DoubleSphereCamera, build_virtual_crop
 from roboworld100.data.ego_reconstruction.optimization import fit_world_hand_pose_from_crops
 from roboworld100.data.ego_reconstruction.sync import synchronize_topics
@@ -10,6 +14,19 @@ from roboworld100.data.ego_reconstruction.tracking import BBoxSource, clean_bbox
 
 def camera():
     return DoubleSphereCamera(300, 310, 320, 240, 0.35, 0.52, 640, 480)
+
+
+def test_reconstruction_asset_sources():
+    assets = json.loads(ASSET_MANIFEST.read_text())["assets"]
+    assert {"detector", "hggt", "mano-right"} <= {asset["name"] for asset in assets}
+    for asset in assets:
+        source = asset["source"]
+        assert source.startswith("https://") and urlsplit(source).hostname, asset["name"]
+        if asset["name"] == "detector":
+            assert source == (
+                "https://huggingface.co/spaces/rolpotamias/WiLoR/"
+                "resolve/main/pretrained_models/detector.pt"
+            )
 
 
 def test_double_sphere_and_virtual_crop():

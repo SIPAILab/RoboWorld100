@@ -9,6 +9,8 @@ RoboWorld100's Apache License 2.0 covers its original release code. The catalog 
 | GigaWorld-1, GigaAI | Apache License 2.0 for the source distribution. | Root `LICENSE` and README in [GigaWorld-1](https://github.com/open-gigaai/giga-world-1). |
 | Robometer, Anthony Liang and contributors | The README declares MIT and the package classifier agrees. The inspected checkout has no root `LICENSE`, and its `pyproject.toml` has no license field. Obtain the upstream license text before redistributing its code. | README license section and `setup.py` in [Robometer](https://github.com/robometer/robometer). |
 | NVIDIA GR00T-Dreams | Apache License 2.0. The license names NVIDIA Corporation, copyright 2025. | Root [LICENSE](https://github.com/NVIDIA/GR00T-Dreams/blob/main/LICENSE). |
+| WiLoR hand detector (`rolpotamias/WiLoR`) | Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (`CC BY-NC-ND 4.0`). RoboWorld100 does not redistribute the checkpoint. Users download `detector.pt` directly from WiLoR. | [Upstream checkpoint](https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt) and [WiLoR license.txt](https://github.com/rolpotamias/WiLoR/blob/main/license.txt). |
+| Ultralytics (`ultralytics`) | AGPL-3.0 or a commercial license from Ultralytics. The reconstruction code imports this optional external runtime dependency only when running the WiLoR YOLO detector. RoboWorld100 neither vendors nor redistributes the package. | [Ultralytics licensing](https://www.ultralytics.com/license). |
 | HGGT contributors | The Ego kit bundles Apache License 2.0 with the runtime. Its notices record that the upstream README declares Apache-2.0, but the linked license file is absent at the audited revision. Confirm the source grant before redistribution. The kit reports Apache-2.0 in the separate HGGT weight metadata. | Ego kit third-party notices and bundled HGGT license, [audited source revision](https://github.com/lym29/HGGT/tree/84533e65e47a794c5d2dd18518d99360a58d4e63) and [model card](https://huggingface.co/catmint123/HGGT). |
 | MANO hand model, Max Planck Institute for Intelligent Systems | Research-only model under the MANO agreement. The kit requires users to obtain the model directly. MANO weights are not redistributed. | Ego kit third-party notices and [MANO registration and terms](https://mano.is.tue.mpg.de/). |
 | OpenPI and π0.5, Physical Intelligence | The OpenPI source carries Apache License 2.0. OpenPI also supplies the Gemma Terms of Use. The inspected LeRobot π0.5 base checkpoint declares `gemma` in its model card. | [OpenPI license files](https://github.com/Physical-Intelligence/openpi) and [LeRobot π0.5 model card](https://huggingface.co/lerobot/pi05_base). |
@@ -23,6 +25,12 @@ The GigaWorld control renderers use frozen robot descriptions and recorded-conve
 
 ## Six-camera hand reconstruction
 
-The Ego reconstruction modules are adapted from Ego6 Hand Kit revision `cf61644c0179e683b6f40b04b7ef03522a31a3af`. The kit's notices report that it had no owner-selected top-level license. Confirm the grant for these modules before public distribution. The detector has a known checkpoint digest and its source and redistribution terms require separate confirmation.
+The RoboWorld100 team adapted its Ego reconstruction modules from the internal Ego6 Hand Kit at revision `cf61644c0179e683b6f40b04b7ef03522a31a3af`. RoboWorld100 releases these modules under its [Apache License 2.0](LICENSE).
 
-HGGT loads from an external checkout. The kit also added checkpoint validation to the audited HGGT loader. The [patch record](third_party/patches/hggt/README.md) identifies that change. The detector, HGGT checkpoint and licensed MANO model are supplied separately.
+RoboWorld100 does not redistribute the three reconstruction weights. Users obtain each file directly from its upstream source under the applicable terms.
+
+- WiLoR `detector.pt` is licensed under CC BY-NC-ND 4.0. [Checkpoint](https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt) · [WiLoR license.txt](https://github.com/rolpotamias/WiLoR/blob/main/license.txt)
+- HGGT `pytorch_model.bin` is available from the [HGGT model repository](https://huggingface.co/catmint123/HGGT).
+- MANO `MANO_RIGHT.pkl` requires registration under the research-only [MANO agreement](https://mano.is.tue.mpg.de/).
+
+HGGT loads from an external checkout. The kit also added checkpoint validation to the audited HGGT loader. The [patch record](third_party/patches/hggt/README.md) identifies that change.
