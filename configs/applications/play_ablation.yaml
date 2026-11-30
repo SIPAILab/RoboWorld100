@@ -1,0 +1,17 @@
+# Input layout per task and arm: <data-root>/<task>/<arm>/manifest.json
+# Each arm uses the native Cosmos manifest with one Tianji task and three splits.
+tasks: [wipe_whiteboard, pour_balls]
+protocol:
+  train_episodes: 100
+  eval_episodes: 20
+  long_rollout_episodes: 5
+  epochs: 5
+  training_seed: 20260920
+  crop_seed: 20261113
+  global_batch: 8
+  window_transitions: 32
+  denoising_steps: 20
+  guidance: 1.0
+  inference_seed: 42
+bootstrap_resamples: 10000
+bootstrap_seed: 42

@@ -1,0 +1,32 @@
+tasks: [pour_balls, clean_tea_residue, roll_a_dice]
+simulator_arms: [base, task_centered_dsrl, play_dsrl]
+hyperparameters:
+  noise_dim: 32
+  noise_bound: 1.0
+  action_horizon: 50
+  executed_action_length: 5
+  actor_hidden_dims: [512, 512]
+  critic_hidden_dims: [768, 512, 256]
+  init_mean_gain: 0.010
+  init_pre_tanh_std: 0.100
+  kl_coeff: 0.010
+  num_critics: 5
+  target_critic_subset_size: 2
+  target_entropy: -16.0
+  actor_lr: 1.0e-5
+  critic_lr: 1.0e-5
+  temperature_lr: 3.0e-4
+  actor_weight_decay: 1.0e-6
+  critic_weight_decay: 1.0e-6
+  batch_size: 128
+  discount: 0.990
+  critic_updates_per_actor_update: 1
+  utd: 1
+  tau: 0.005
+  warmup_steps: 25000
+  max_training_steps: 500000
+  max_episode_steps: 240
+  progress_reward_weight: 1.0
+  lambda_c: 0.010
+  lambda_v: 1.974e-3
+  lambda_a: 4.798e-3

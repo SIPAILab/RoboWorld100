@@ -1,0 +1,27 @@
+# Supply local assets in a copy of this config. Relative paths resolve beside the YAML.
+# Run each simulator with the same policy and cohort. Set world_stats for its checkpoint.
+# Cohort JSON: task, training_source_ids (policy/task_centered/play), evaluation (20 rows).
+# Each row has source_id, source_episode_index, initial_npz, frame_index, rgb_sha256, state_sha256.
+# prepare_initial.prepare_episode writes the shared frame/state NPZ and returns its fingerprint.
+cohort: null
+world_stats: null
+cosmos_assets: {}  # optional repo, base_checkpoint, vae, tokenizer
+policy_python: null  # optional interpreter with LeRobot installed
+policy_tokenizer: null
+policy_device: cuda:1  # Cosmos uses the first visible GPU
+seed: 42
+total_steps: 300
+fps: 10
+execute_steps: 25
+denoising_steps: 20
+guidance: 1.0
+tasks:
+  wipe_whiteboard:
+    policy_prompt: Wipe the writing off the whiteboard.
+    world_prompt: Wipe the board clean with the eraser.
+  pull_out_a_tissue:
+    policy_prompt: Pull a tissue out of the tissue box.
+    world_prompt: Pull out one tissue.
+  roll_the_dice:
+    policy_prompt: Roll the dice.
+    world_prompt: Turn the die so that the side with three dots faces up.

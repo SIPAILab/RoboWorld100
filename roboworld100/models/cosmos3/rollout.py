@@ -54,8 +54,7 @@ def configure_flash_inference():
     backends.BACKEND_CHECK_MAP["flash2"] = inference_check
 
 
-def run(args, settings, manifest, data):
-    import numpy as np
+def load_inference(args, settings, manifest, data):
     import torch.distributed.checkpoint as dcp
 
     configure_flash_inference()
@@ -93,18 +92,32 @@ def run(args, settings, manifest, data):
     del state
     ds = PreparedDeviceDataset(manifest, cfg.model.config.vlm_config.tokenizer, cfg_dropout_rate=0)
 
+    return model, ds
+
+
+@torch.inference_mode()
+def generate_clip(model, dataset, index, video, actions, seed):
+    sample = dataset.condition(index, video, actions)
+    outputs = model.generate_samples_from_batch(
+        make_batch(sample, model), seed=[seed], num_steps=20, guidance=1.0
+    )
+    pixels = model.decode(outputs["vision"][0])
+    frames = pixels.reshape(3, 33, *video.shape[1:3]).permute(1, 2, 3, 0).float()
+    if not torch.isfinite(frames).all():
+        raise ValueError("nonfinite decoded Cosmos frames")
+    return ((frames.clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
+
+
+def run(args, settings, manifest, data):
+    import numpy as np
+
+    model, ds = load_inference(args, settings, manifest, data)
+
     def sampler(index, task):
-        @torch.inference_mode()
         def generate(first, actions, seed):
-            sample = ds.condition(index, np.repeat(first[None], 33, axis=0), actions)
-            outputs = model.generate_samples_from_batch(
-                make_batch(sample, model), seed=[seed], num_steps=20, guidance=1.0
+            return generate_clip(
+                model, ds, index, np.repeat(first[None], 33, axis=0), actions, seed
             )
-            pixels = model.decode(outputs["vision"][0])
-            frames = pixels.reshape(3, 33, *first.shape[:2]).permute(1, 2, 3, 0).float()
-            if not torch.isfinite(frames).all():
-                raise ValueError("nonfinite decoded Cosmos frames")
-            return ((frames.clamp(-1, 1) + 1) * 127.5).round().byte().cpu().numpy()
 
         return generate
 

@@ -26,9 +26,11 @@ namespaces = false
 
 [tool.setuptools.package-data]
 "roboworld100.models.gigaworld.kinematics" = ["*.urdf", "*.json", "vendor/*.urdf"]
+"roboworld100.applications.in_model_rl" = ["README.md"]
 "roboworld100.data.ego_reconstruction" = ["assets_manifest.json"]
 
 [tool.setuptools.data-files]
+"share/roboworld100/configs/applications" = ["configs/applications/*.yaml"]
 "share/roboworld100/configs/eval" = ["configs/eval/*.yaml", "configs/eval/*.json"]
 "share/roboworld100/configs/models" = ["configs/models/*.yaml"]
 "share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]
