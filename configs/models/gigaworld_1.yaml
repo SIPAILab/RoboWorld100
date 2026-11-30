@@ -1,0 +1,50 @@
+model: gigaworld_1
+trainable_parameters: 209600000
+frames: 33
+transitions: 32
+world_size: 8
+microbatch: 1
+gradient_accumulation: 1
+epochs:
+  default: 5
+  finger: 2
+  gripper: 2
+  umi_single: 2
+training_seed: 20260920
+platforms:
+- aloha
+- astribot
+- finger
+- flexiv
+- gripper
+- simulation
+- tianji
+- umi_single
+initialization: Stage-1 Nano + scene LoRA and partial weights
+optimizer:
+  type: AdamW
+  lr: 3.0e-05
+  betas:
+  - 0.9
+  - 0.999
+  weight_decay: 0.0001
+  clip_norm: 1.0
+scheduler:
+  type: constant
+rollout:
+  denoising_steps: 20
+  guidance: 5.0
+  seed: 42
+  history_sizes:
+  - 16
+  - 2
+  - 1
+precision: bfloat16
+history_sizes:
+- 16
+- 2
+- 1
+latent_window_size: 9
+noise_schedule: logit-normal; alternate high-noise updates
+negative_prompt_probability: 0.2
+window_noise_seed_base: 27000

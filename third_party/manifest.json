@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "components": [
+    {
+      "name": "cosmos-framework",
+      "url": "https://github.com/NVIDIA/cosmos-framework.git",
+      "revision": "300faa14daab3910be9d303c31708a0a1d6e4371",
+      "status": "verified",
+      "license": "OpenMDW-1.1",
+      "evidence": "Upstream base of the audited 22-file overlay.",
+      "patches": [
+        "third_party/patches/cosmos3/runtime.patch",
+        "third_party/patches/cosmos3/vfm.patch"
+      ]
+    },
+    {
+      "name": "dreamdojo",
+      "url": "https://github.com/NVIDIA/DreamDojo.git",
+      "revision": "02f119b759d5c7f84a399fdeea3c6e82e7ed6cff",
+      "status": "verified",
+      "license": "Apache-2.0",
+      "evidence": "Source archive root and git-archive PAX commit comment.",
+      "patches": [
+        "third_party/patches/dreamdojo/apply_patch.py"
+      ]
+    },
+    {
+      "name": "giga-world-1",
+      "url": "https://github.com/open-gigaai/giga-world-1.git",
+      "revision": "0ad5e2b10424f6680f9836fd7055fb43d8e5855d",
+      "status": "verified",
+      "license": "Apache-2.0",
+      "evidence": "Matching base and Flexiv checkout HEADs.",
+      "patches": [
+        "third_party/patches/gigaworld/memory.patch"
+      ]
+    },
+    {
+      "name": "robometer",
+      "url": "https://github.com/robometer/robometer.git",
+      "revision": "352d160389daa964788de1ec933d1925f3a6de4f",
+      "status": "verified",
+      "license": "MIT (README declaration)",
+      "evidence": "Git checkout and origin. See third-party notices regarding the license file.",
+      "patches": []
+    },
+    {
+      "name": "groot-dreams",
+      "url": "https://github.com/NVIDIA/GR00T-Dreams.git",
+      "revision": "ec3881d44545016871997f8e17dd15f1d792e91d",
+      "status": "verified",
+      "license": "Apache-2.0",
+      "evidence": "Git checkout and origin.",
+      "patches": [
+        "third_party/patches/groot_dreams/compat.patch"
+      ]
+    },
+    {
+      "name": "hggt",
+      "url": "https://github.com/lym29/HGGT.git",
+      "revision": "84533e65e47a794c5d2dd18518d99360a58d4e63",
+      "status": "verified",
+      "license": "Apache-2.0 (README declaration)",
+      "evidence": "GitHub git commit object verified against the Ego kit audit. The loader patch applies to the pinned public source.",
+      "patches": [
+        "third_party/patches/hggt/checkpoint-validation.patch"
+      ]
+    }
+  ]
+}

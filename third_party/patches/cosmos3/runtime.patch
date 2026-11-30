@@ -1,0 +1,142 @@
+--- a/cosmos_framework/checkpoint/dcp.py
++++ b/cosmos_framework/checkpoint/dcp.py
+@@ -731,6 +731,9 @@
+         )
+         log.info(f"Saved state to {path}")
+ 
++    def _model_only_checkpoint_enabled(self) -> bool:
++        return os.environ.get("COSMOS_CHECKPOINT_MODEL_ONLY", "0").lower() in {"1", "true", "yes", "on"}
++
+     def save_state_dict_worker(self, to_save_dict: Dict[str, Tuple[Any, str]], checkpoint_file: str) -> None:
+         for key, (v, full_checkpoint_path) in to_save_dict.items():
+             if key == "dataloader":
+@@ -782,22 +785,26 @@
+ 
+         checkpoint_file = f"iter_{iteration:09}"
+ 
+-        # Use rank-specific key for RNG state to ensure each rank saves its own state
+-        rng_key = f"rng_state_{dist.get_rank()}"
+-
+-        to_save_dict = {
+-            "model": ModelWrapper(model).state_dict(),
+-            "optim": optimizer.state_dict(),
+-            "scheduler": scheduler.state_dict(),
+-            "trainer": {
+-                "grad_scaler": grad_scaler.state_dict(),
+-                "iteration": iteration,
+-                rng_key: get_rand_state_dict(),
+-            },
+-        }
+-        dataloader_wrapper = _DataloaderWrapper(self.callbacks)
+-        if dataloader_wrapper.has_state():
+-            to_save_dict["dataloader"] = dataloader_wrapper.state_dict()
++        to_save_dict = {"model": ModelWrapper(model).state_dict()}
++        if self._model_only_checkpoint_enabled():
++            log.info("COSMOS_CHECKPOINT_MODEL_ONLY is enabled; saving model weights only")
++        else:
++            # Use rank-specific key for RNG state to ensure each rank saves its own state
++            rng_key = f"rng_state_{dist.get_rank()}"
++            to_save_dict.update(
++                {
++                    "optim": optimizer.state_dict(),
++                    "scheduler": scheduler.state_dict(),
++                    "trainer": {
++                        "grad_scaler": grad_scaler.state_dict(),
++                        "iteration": iteration,
++                        rng_key: get_rand_state_dict(),
++                    },
++                }
++            )
++            dataloader_wrapper = _DataloaderWrapper(self.callbacks)
++            if dataloader_wrapper.has_state():
++                to_save_dict["dataloader"] = dataloader_wrapper.state_dict()
+ 
+         if self.callbacks is not None:
+             self.callbacks.on_save_checkpoint(model, state_dict=to_save_dict)
+--- /dev/null
++++ b/cosmos_framework/configs/base/experiment/sft/models/edge_model_config.py
+@@ -0,0 +1,59 @@
++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++# SPDX-License-Identifier: OpenMDW-1.1
++
++"""Shared Cosmos3-Edge model configuration for generator post-training."""
++
++import copy
++
++from cosmos_framework.configs.base.defaults.vlm import create_vlm_config
++from cosmos_framework.configs.base.experiment.sft.models.nano_model_config import NANO_MODEL_CONFIG
++from cosmos_framework.data.vfm.processors import build_processor_lazy
++from cosmos_framework.model.vfm.mot.unified_mot import (
++    Nemotron3DenseVLMoTConfig,
++    Nemotron3DenseVLTextForCausalLM,
++)
++from cosmos_framework.utils.lazy_config import LazyCall as L
++
++
++EDGE_MODEL_CONFIG = copy.deepcopy(NANO_MODEL_CONFIG)
++EDGE_MODEL_CONFIG.update(
++    resolution="480",
++    sound_gen=False,
++)
++EDGE_MODEL_CONFIG["diffusion_expert_config"].update(
++    load_weights_from_pretrained=True,
++)
++EDGE_MODEL_CONFIG["rectified_flow_training_config"].update(
++    image_loss_scale=None,
++    loss_scale=10.0,
++)
++EDGE_MODEL_CONFIG["vlm_config"] = dict(
++    layer_module=None,
++    model_name="nvidia/Cosmos3-Edge-Reasoner",
++    tie_word_embeddings=False,
++    use_system_prompt=False,
++    pretrained_weights=dict(
++        enabled=False,
++        backbone_path="",
++        credentials_path="",
++        enable_gcs_patch_in_boto3=False,
++    ),
++    model_instance=L(Nemotron3DenseVLTextForCausalLM)(
++        config=L(create_vlm_config)(
++            base_config=L(Nemotron3DenseVLMoTConfig.from_json_file)(
++                json_file=(
++                    "cosmos_framework/model/vfm/vlm/nemotron_3_dense_vl/configs/"
++                    "Nemotron-2B-Dense-VL.json"
++                ),
++            ),
++            freeze_und=False,
++            layer_module="MoTDecoderLayer",
++            qk_norm_for_text=False,
++            include_visual=False,
++            tie_word_embeddings=True,
++        ),
++    ),
++    tokenizer=L(build_processor_lazy)(
++        tokenizer_type="nvidia/Cosmos3-Edge",
++    ),
++)
+--- a/cosmos_framework/scripts/convert_model_to_dcp.py
++++ b/cosmos_framework/scripts/convert_model_to_dcp.py
+@@ -55,6 +55,8 @@
+     """Hugging Face checkpoint."""
+     output_path: Annotated[ResolvedPath, tyro.conf.arg(aliases=("-o",))]
+     """Output DCP checkpoint directory."""
++    vision_only: bool = False
++    """Convert a vision-only generator without the audio tokenizer."""
+ 
+ 
+ def convert_model_to_dcp(args: Args):
+@@ -64,6 +66,13 @@
+     _redirect_avae_to_local(hf_path)
+     model_dict = checkpoint_config.load_model_config_dict()
+     hf_config = Cosmos3OmniConfig(model=build_public_model_config(model_dict))
++    if args.vision_only:
++        model_config = hf_config.model["config"] if isinstance(hf_config.model, dict) else hf_config.model.config
++        for key, value in (("sound_gen", False), ("sound_tokenizer", None), ("sound_dim", None)):
++            if isinstance(model_config, dict):
++                model_config[key] = value
++            else:
++                setattr(model_config, key, value)
+     hf_model = Cosmos3OmniModel.from_pretrained_dcp(hf_path, config=hf_config)
+     state_dict = get_model_state_dict(hf_model.model)
+ 

@@ -1,0 +1,252 @@
+model: dreamdojo_2b
+frames: 33
+transitions: 32
+world_size: 8
+microbatch: 1
+gradient_accumulation: 1
+epochs:
+  default: 5
+  finger: 2
+  gripper: 2
+  umi_single: 2
+training_seed: 20260920
+platforms:
+  astribot:
+    task_ids:
+    - '022'
+    - '026'
+    epochs: 5
+    action_dim: 25
+    native_action_slice:
+    - 169
+    - 194
+    fps: 30.0
+    resolution:
+    - 544
+    - 640
+    steps_per_epoch: 14796
+    updates: 73980
+    unique_windows_per_epoch: 118368
+    action_spec: astribot_full_body_joint
+    stored_resolution:
+    - 544
+    - 640
+    segment_aware: false
+    weight_selection: epoch5_EMA
+  ego:
+    task_ids:
+    - 038
+    - 039
+    epochs: 5
+    action_dim: 57
+    native_action_slice:
+    - 220
+    - 277
+    fps: 15.0
+    resolution:
+    - 528
+    - 640
+    steps_per_epoch: 6186
+    updates: 30930
+    unique_windows_per_epoch: 49481
+    action_spec: das_ego_57d
+    stored_resolution:
+    - 520
+    - 640
+    segment_aware: true
+    weight_selection: epoch5_EMA
+  finger:
+    task_ids:
+    - 049
+    - '045'
+    - '063'
+    - 068
+    epochs: 2
+    action_dim: 20
+    native_action_slice:
+    - 169
+    - 189
+    fps: 15
+    resolution:
+    - 528
+    - 640
+    steps_per_epoch: 9930
+    updates: 19860
+    unique_windows_per_epoch: 79436
+    action_spec: das_gripper_bimanual
+    stored_resolution:
+    - 520
+    - 640
+    segment_aware: false
+    weight_selection: epoch2_EMA
+  flexiv:
+    task_ids:
+    - '015'
+    - '011'
+    epochs: 5
+    action_dim: 16
+    native_action_slice:
+    - 169
+    - 185
+    fps: 30.0
+    resolution:
+    - 256
+    - 640
+    steps_per_epoch: 13481
+    updates: 67405
+    unique_windows_per_epoch: 107844
+    action_spec: flexiv_relative_pose16
+    stored_resolution:
+    - 256
+    - 640
+    segment_aware: false
+    weight_selection: epoch5_EMA
+  gripper:
+    task_ids:
+    - 095
+    - '077'
+    - 080
+    - 086
+    - 078
+    - 087
+    - 082
+    - 091
+    epochs: 2
+    action_dim: 20
+    native_action_slice:
+    - 169
+    - 189
+    fps: 15
+    resolution:
+    - 256
+    - 640
+    steps_per_epoch: 25923
+    updates: 51846
+    unique_windows_per_epoch: 207380
+    action_spec: das_gripper_bimanual
+    stored_resolution:
+    - 256
+    - 630
+    segment_aware: false
+    weight_selection: epoch2_EMA
+  simulation:
+    task_ids:
+    - '101'
+    - '102'
+    epochs: 5
+    action_dim: 14
+    native_action_slice:
+    - 169
+    - 183
+    fps: 25.0
+    resolution:
+    - 544
+    - 640
+    steps_per_epoch: 6084
+    updates: 30420
+    unique_windows_per_epoch: 48670
+    action_spec: aloha_bimanual_joint
+    stored_resolution:
+    - 544
+    - 640
+    segment_aware: false
+    weight_selection: epoch5_EMA
+  tianji:
+    task_ids:
+    - '003'
+    - '002'
+    epochs: 5
+    action_dim: 16
+    native_action_slice:
+    - 169
+    - 185
+    fps: 10
+    resolution:
+    - 352
+    - 640
+    steps_per_epoch: 4126
+    updates: 20630
+    unique_windows_per_epoch: 33003
+    action_spec: tianji_bimanual_joint
+    stored_resolution:
+    - 352
+    - 640
+    segment_aware: false
+    weight_selection: epoch5_EMA
+  umi_single:
+    task_ids:
+    - 097
+    - 098
+    epochs: 2
+    action_dim: 10
+    native_action_slice:
+    - 169
+    - 179
+    fps: 15.0
+    resolution:
+    - 224
+    - 224
+    steps_per_epoch: 4116
+    updates: 8232
+    unique_windows_per_epoch: 32924
+    action_spec: umi
+    stored_resolution:
+    - 224
+    - 224
+    segment_aware: false
+    weight_selection: epoch2_EMA
+  aloha:
+    task_ids:
+    - '034'
+    - '035'
+    epochs: 5
+    action_dim: 14
+    native_action_slice:
+    - 169
+    - 183
+    fps: 30
+    resolution:
+    - 544
+    - 640
+    steps_per_epoch: 11411
+    updates: 57055
+    unique_windows_per_epoch: 91284
+    action_spec: aloha_bimanual_joint
+    stored_resolution:
+    - 544
+    - 640
+    segment_aware: false
+    weight_selection: epoch5_EMA
+action_width: 384
+enable_lam: false
+latent_action_slice:
+- 352
+- 384
+optimizer:
+  type: AdamW
+  lr: 0.00016
+  betas:
+  - 0.9
+  - 0.999
+  weight_decay: 0.1
+  clip_norm: 0.1
+scheduler:
+  type: LambdaLinear
+  warmup_steps: 100
+  cycle_length: 400000
+  f_max: 0.99
+  f_min: 0.4
+rollout:
+  denoising_steps: 20
+  guidance: 0.0
+  seed: 42
+  weights: EMA
+conditioning:
+  frames: 1
+  state_t: 9
+  temporal_compression: 4
+  shift: 5
+  text_encoder: reason1p1_7B
+  text_embedding: full_concat
+  text_dropout: 0.2
+  video_dropout: 0.0

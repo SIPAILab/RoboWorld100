@@ -1,6 +1,6 @@
 # Third-party notices
 
-RoboWorld100's Apache License 2.0 covers its original release code. The catalog reports results obtained with the components below. This release contains no third-party model weights or vendored implementations.
+RoboWorld100's Apache License 2.0 covers its original release code. The catalog reports results obtained with the components below. The model adapters load external implementations and weights. Benchmark recipes, compatibility patches and the FK inputs used by the control renderers accompany the adapters.
 
 | Component and attribution | License and scope | Evidence |
 | --- | --- | --- |
@@ -14,6 +14,12 @@ RoboWorld100's Apache License 2.0 covers its original release code. The catalog 
 | OpenPI and π0.5, Physical Intelligence | The OpenPI source carries Apache License 2.0. OpenPI also supplies the Gemma Terms of Use. The inspected LeRobot π0.5 base checkpoint declares `gemma` in its model card. | [OpenPI license files](https://github.com/Physical-Intelligence/openpi) and [LeRobot π0.5 model card](https://huggingface.co/lerobot/pi05_base). |
 | InceptionV3 for frame FID, torch-fidelity | Apache License 2.0 for torch-fidelity, copyright 2020 Anton Obukhov. Its extractor credits pytorch-fid and identifies the original TensorFlow Inception weights as Apache-2.0. | Distribution `LICENSE.md` and `feature_extractor_inceptionv3.py` in [torch-fidelity](https://github.com/toshas/torch-fidelity). |
 | Kinetics-400 R3D-18 for FVD, torchvision | BSD 3-Clause License for torchvision, copyright 2016 Soumith Chintala. Its video ResNet definition identifies the external `KINETICS400_V1` checkpoint. The inspected code license establishes terms for the library only. | Distribution `LICENSE` and `models/video/resnet.py` in [torchvision](https://github.com/pytorch/vision). |
+
+## World-model adapters and kinematics
+
+The Cosmos3 experiment recipe and native action specifications retain the NVIDIA OpenMDW notices. The pinned upstreams and the paths to their patches are listed in the [component manifest](third_party/manifest.json).
+
+The GigaWorld control renderers use frozen robot descriptions and recorded-convention FK. The ALOHA candidate uses ARX X5 geometry from real-stanford/arx5-sdk, revision a8890c9bae94464abd1cb7c5e4da7c4a62104a3a. Simulator uses its separate RoboDojo X5 description. Tianji uses the WujiHand URDF, and Astribot uses its nominal full-body description and FK model. The Piper FK utility uses the Piper SDK DH parameters. Finger uses the wrist camera calibrations recorded with each episode.
 
 ## Six-camera hand reconstruction
 

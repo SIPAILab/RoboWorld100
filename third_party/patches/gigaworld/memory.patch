@@ -1,0 +1,112 @@
+--- a/gigaworld/modules/transformer_functrl_gigaworld.py
++++ b/gigaworld/modules/transformer_functrl_gigaworld.py
+@@ -13,6 +13,8 @@
+ # limitations under the License.
+ #
+ # Additional contributions by zkey@GigaAI.
++
++from gigaworld.modules.memory_training import initialize_missing_memory, MEMORY_KEYS
+ 
+ import glob
+ import json
+@@ -1702,6 +1704,10 @@
+                             _state_dict = future.result()
+                             state_dict.update(_state_dict)
+ 
++                # Missing history tensors need real loaded main weights, not meta tensors.
++                if set(MEMORY_KEYS).intersection(model.state_dict()) - set(state_dict):
++                    raise ValueError("Missing memory weights require the regular pretrained loader")
++
+                 # Remap keys before loading into meta model
+                 state_dict = remap_state_dict_keys(state_dict)
+ 
+@@ -1780,6 +1786,7 @@
+         state_dict = tmp_state_dict
+ 
+         m, u = model.load_state_dict(state_dict, strict=False)
++        initialize_missing_memory(model, m)
+         m_color = _C['yellow'] if len(m) > 0 else _C['green']
+         u_color = _C['yellow'] if len(u) > 0 else _C['green']
+         print(f"{m_color}### missing keys: {len(m)};{_C['reset']}\n{u_color}### unexpected keys: {len(u)};{_C['reset']}")
+--- a/train_gigaworld_functrl_uni_stage1.py
++++ b/train_gigaworld_functrl_uni_stage1.py
+@@ -13,6 +13,8 @@
+ # limitations under the License.
+ #
+ # Additional contributions by zkey@GigaAI.
++
++from gigaworld.modules.memory_training import configure_memory_training, assert_memory_optimizer_membership
+ 
+ import os
+ os.environ["HF_ENABLE_PARALLEL_LOADING"] = "yes"
+@@ -578,6 +580,7 @@
+     )
+ 
+     transformer.add_adapter(transformer_lora_config)
++    configure_memory_training(transformer, args.training_config.is_train_full_multi_term_memory_patchg)
+ 
+     # ============================================================
+     # 🧩 trainable params
+@@ -800,6 +803,7 @@
+     # 🧮 optimizer
+     # ============================================================
+     trainable_params = list(filter(lambda p: p.requires_grad, transformer.parameters()))
++    assert_memory_optimizer_membership(transformer, trainable_params, args.training_config.is_train_full_multi_term_memory_patchg)
+ 
+     params_to_optimize = [
+         {
+--- /dev/null
++++ b/gigaworld/modules/memory_training.py
+@@ -0,0 +1,52 @@
++"""Initialize missing Stage1 history projections after loading; train them explicitly."""
++import torch
++
++MEMORY_LAYERS = ('patch_short', 'patch_mid', 'patch_long')
++MEMORY_KEYS = tuple(f'{name}.{part}' for name in MEMORY_LAYERS for part in ('weight', 'bias'))
++
++
++@torch.no_grad()
++def initialize_missing_memory(model, missing_keys):
++    missing = set(missing_keys).intersection(MEMORY_KEYS)
++    if not missing:
++        return []
++    if set(missing_keys).intersection(('patch_embedding.weight', 'patch_embedding.bias')):
++        raise ValueError('Cannot initialize history from a missing pretrained main projection')
++    source = model.patch_embedding
++    for name, repeat in zip(MEMORY_LAYERS, (1, 2, 4)):
++        layer = getattr(model, name)
++        if f'{name}.weight' in missing:
++            weight = source.weight[:, :layer.in_channels].repeat(1, 1, repeat, repeat, repeat)
++            weight = weight / repeat**3
++            if weight.shape != layer.weight.shape:
++                raise ValueError(f'Incompatible history projection shape: {name}')
++            layer.weight.copy_(weight)
++        if f'{name}.bias' in missing:
++            layer.bias.copy_(source.bias)
++    initialized = sorted(missing)
++    model._memory_initialized_from_pretrained = initialized
++    print('MEMORY_INITIALIZED_FROM_LOADED_PRETRAINED', initialized, flush=True)
++    return initialized
++
++
++def configure_memory_training(model, enabled):
++    """Call AFTER add_adapter, which freezes non-adapter parameters again."""
++    if not enabled:
++        return
++    for name in MEMORY_LAYERS:
++        layer = getattr(model, name, None)
++        if not isinstance(layer, torch.nn.Conv3d):
++            raise ValueError(f'Full history training requires an unwrapped Conv3d: {name}')
++        layer.requires_grad_(True)
++
++
++def assert_memory_optimizer_membership(model, parameters, enabled):
++    if not enabled:
++        return
++    ids = {id(p) for p in parameters}
++    named = dict(model.named_parameters())
++    invalid = [key for key in MEMORY_KEYS
++               if key not in named or not named[key].requires_grad or id(named[key]) not in ids]
++    if invalid:
++        raise ValueError(f'History parameters missing/frozen in optimizer: {invalid}')
++    print('MEMORY_OPTIMIZER_VERIFIED', {key: named[key].numel() for key in MEMORY_KEYS}, flush=True)

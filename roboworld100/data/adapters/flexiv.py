@@ -38,3 +38,13 @@ class FlexivAdapter(PlatformDataAdapter):
         if "action_is_valid" in fields and not np.all(np.asarray(fields["action_is_valid"]) > 0):
             raise ValueError("invalid Flexiv action row")
         return flexiv_relative_tcp(fields["state"], fields["command"])[:-1]
+
+    def convert(self, source, config):
+        from .readers import shard
+
+        for episode in super().convert(source, config):
+            episode.metadata["source_path"] = str(
+                shard(source.path, "data", source.record, "data", "parquet").resolve()
+            )
+            episode.metadata["source_episode_index"] = int(source.record["episode_index"])
+            yield episode

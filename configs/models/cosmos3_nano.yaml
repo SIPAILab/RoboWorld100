@@ -1,0 +1,41 @@
+model: cosmos3_nano
+trainable_parameters: 6980000000
+frames: 33
+transitions: 32
+world_size: 8
+microbatch: 1
+gradient_accumulation: 1
+epochs:
+  default: 5
+  finger: 2
+  gripper: 2
+  umi_single: 2
+training_seed: 20260920
+action_width: 64
+optimizer:
+  type: FusedAdamW
+  lr: 0.0001
+  betas:
+  - 0.9
+  - 0.99
+  eps: 1.0e-08
+  weight_decay: 0.05
+  clip_norm: 1.0
+  trainable_keys:
+  - moe_gen
+  - time_embedder
+  - vae2llm
+  - llm2vae
+  - action2llm
+  - llm2action
+  - action_modality_embed
+  action_lr_multiplier: 5
+scheduler:
+  type: linear
+  warmup_steps: 0
+  start_factor: 0.4
+  end_factor: 0.0
+rollout:
+  denoising_steps: 20
+  guidance: 1.0
+  seed: 42

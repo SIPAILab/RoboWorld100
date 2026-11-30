@@ -1,0 +1,73 @@
+diff --git a/gr00t/experiment/trainer.py b/gr00t/experiment/trainer.py
+index 16a5822..ef96b88 100755
+--- a/gr00t/experiment/trainer.py
++++ b/gr00t/experiment/trainer.py
+@@ -20,8 +20,8 @@ from typing import Optional
+ import torch
+ import transformers
+ from torch.utils.data import Dataset, Sampler
++from transformers.pytorch_utils import ALL_LAYERNORM_LAYERS
+ from transformers.trainer import (
+-    ALL_LAYERNORM_LAYERS,
+     TRAINER_STATE_NAME,
+     TrainerState,
+     get_last_checkpoint,
+@@ -65,8 +65,10 @@ class DualBrainTrainer(transformers.Trainer):
+         self.compute_dtype = kwargs.pop("compute_dtype")
+         super().__init__(**kwargs)
+ 
+-    def _get_train_sampler(self):
+-        return BaseSampler(self.train_dataset, shuffle=True, seed=self.args.seed)
++    def _get_train_sampler(self, train_dataset=None):
++        if train_dataset is None:
++            train_dataset = self.train_dataset
++        return BaseSampler(train_dataset, shuffle=True, seed=self.args.seed)
+ 
+     def _get_eval_sampler(self, eval_dataset):
+         return BaseSampler(eval_dataset, shuffle=False)
+@@ -76,6 +78,13 @@ class DualBrainTrainer(transformers.Trainer):
+         loss = outputs["loss"]
+         return (loss, outputs) if return_outputs else loss
+ 
++    def prediction_step(self, model, inputs, prediction_loss_only, ignore_keys=None):
++        inputs = self._prepare_inputs(inputs)
++        with torch.no_grad():
++            with self.compute_loss_context_manager():
++                loss, _ = self.compute_loss(model, inputs, return_outputs=True)
++        return loss.detach().mean(), None, None
++
+     def create_optimizer(self):
+         """
+         Setup the optimizer.
+diff --git a/gr00t/model/__init__.py b/gr00t/model/__init__.py
+index 15dbaa9..4e1f3bc 100644
+--- a/gr00t/model/__init__.py
++++ b/gr00t/model/__init__.py
+@@ -14,4 +14,10 @@
+ # limitations under the License.
+ 
+ from .gr00t_n1 import GR00T_N1
+-from .policy import Gr00tPolicy
++
++try:
++    from .policy import Gr00tPolicy
++except ModuleNotFoundError as exc:
++    if exc.name != "pytorch3d":
++        raise
++    Gr00tPolicy = None
+diff --git a/gr00t/utils/video.py b/gr00t/utils/video.py
+index 47a2e69..825eef4 100644
+--- a/gr00t/utils/video.py
++++ b/gr00t/utils/video.py
+@@ -16,7 +16,10 @@ import torch  # noqa: F401 # isort: skip
+ import torchvision  # noqa: F401 # isort: skip
+ import av
+ import cv2
+-import decord  # noqa: F401
++try:
++    import decord  # noqa: F401
++except ModuleNotFoundError:
++    decord = None
+ import numpy as np
+ 
+ 

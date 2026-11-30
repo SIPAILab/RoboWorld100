@@ -25,9 +25,11 @@ include = ["roboworld100*"]
 namespaces = false
 
 [tool.setuptools.package-data]
+"roboworld100.models.gigaworld.kinematics" = ["*.urdf", "*.json", "vendor/*.urdf"]
 "roboworld100.data.ego_reconstruction" = ["assets_manifest.json"]
 
 [tool.setuptools.data-files]
+"share/roboworld100/configs/models" = ["configs/models/*.yaml"]
 "share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]
 "share/roboworld100/catalog/splits" = ["catalog/splits/README.md"]
 
