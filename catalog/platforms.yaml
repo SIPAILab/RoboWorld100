@@ -1,0 +1,86 @@
+# Action dimensions and observation layouts from Table 9 and Appendix B.2.
+# Mosaic dimensions use height x width. Tile descriptions use width x height.
+ALOHA:
+  action_dim: 14
+  camera_views: Fixed global; wrist
+  mosaic: 544x640
+  layout: Stack a 640x360 front image over two 320x180 wrist images. Reflect-pad 2 pixels at the top and bottom.
+  action: Next measured state with 6 joints and 1 gripper per arm.
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Tianji:
+  action_dim: 16
+  camera_views: Fixed global; wrist
+  mosaic: 352x640
+  layout: Arrange four 320x180 views in a 2x2 grid, crop the bottom 12 rows, then reflect-pad 2 pixels at the top and bottom.
+  rate_hz: 10
+  action: Recorded commands in left-arm, left-gripper, right-arm, right-gripper order.
+  command_indices: [0, 1, 2, 3, 4, 5, 6, 28, 7, 8, 9, 10, 11, 12, 13, 29]
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Simulation:
+  aliases: ["ARX (sim.)"]
+  action_dim: 14
+  camera_views: Fixed global; wrist
+  rate_hz: 25
+  idm_sampling_hz: 15
+  action: Next state with 6 joints and the applied gripper target per arm.
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Flexiv:
+  action_dim: 16
+  camera_views: Wrist
+  mosaic: 256x640
+  layout: Crop 8 rows from both the top and bottom of each 1600x1296 image, resize to 320x256, and place the pair side by side.
+  action: Relative TCP target with 3 translation coordinates, 4 quaternion components (wxyz), and 1 gripper per arm.
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Astribot:
+  display_name: Astribot T1
+  action_dim: 25
+  camera_views: Moving global; wrist
+  mosaic: 544x640
+  layout: Left-eye image above two wrist images.
+  action: Next body state with 3 base, 4 torso, and 2 head coordinates plus 7 joints and 1 gripper per arm.
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Gripper:
+  display_name: DAS Gripper
+  action_dim: 20
+  camera_views: Wrist
+  rate_hz: 15
+  action: Relative 9D tool pose and a calibrated gripper scalar in [0, 1] per side.
+  idm_backend: groot
+  gigaworld_supported: true
+
+Finger:
+  action_dim: 20
+  camera_views: Moving global; wrist
+  rate_hz: 15
+  sync_tolerance_ms: 40
+  action: Relative 9D pose and a raw gripper scalar per side.
+  idm_backend: groot
+  gigaworld_supported: true
+
+UMI Single:
+  action_dim: 10
+  camera_views: Wrist
+  rate_hz: 15
+  action: Relative 9D tool pose and normalized opening width in [0, 1].
+  idm_backend: siglip2
+  gigaworld_supported: true
+
+Ego:
+  action_dim: 57
+  camera_views: Moving global
+  layout: Six cameras support reconstruction. Camera 2 supplies the model view.
+  rate_hz: 15
+  max_segment_gap_ms: 100
+  action: Relative 9D camera pose plus a relative 9D wrist pose and 15 endpoint fingertip coordinates for each hand.
+  idm_backend: siglip2
+  gigaworld_supported: false

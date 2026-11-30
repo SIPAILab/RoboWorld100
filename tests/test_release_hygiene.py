@@ -1,0 +1,68 @@
+"""Check the whole release tree, including hidden, ignored and untracked files."""
+
+import os
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIP_DIRS = {".git", "__pycache__"}
+LIMIT_BYTES = 5_000_000
+FORBIDDEN_SUFFIXES = {".pt", ".pth", ".ckpt", ".safetensors", ".mp4", ".npz", ".parquet", ".whl"}
+
+# Split the identifying text so that these checks can scan their own source.
+LITERALS = (
+    "8.140." + "34.152",
+    "172." + "16.",
+    "BJ-" + "TENCENT-",
+    "sin" + "fra",
+    "oss" + "util",
+    "Boarders" + "moved",
+    "codex_" + "backup",
+    "5090" + "dev",
+)
+PATTERNS = {
+    "internal identifier": "|".join(re.escape(item) for item in LITERALS),
+    "internal absolute path": r"/(?:" + "j" + "fs|local" + "jfs|ho" + "me|da" + r"ta\d*|Us" + r"ers)/",
+    "private key": r"-{2,}BEGIN " + r"(?:[A-Z0-9-]+ )*PRIVATE " + r"KEY(?: BLOCK)?-{2,}",
+    "access key": r"\b(?:AK" + r"IA|AS" + r"IA|LT" + r"AI)[A-Za-z0-9]{16,}\b",
+    "service token": (
+        r"\b(?:gh" + r"[pousr]_[A-Za-z0-9]{20,}|github" + r"_pat_[A-Za-z0-9_]{20,}|h"
+        + r"f_[A-Za-z0-9]{20,}|s" + r"k-[A-Za-z0-9_-]{16,}|xo" + r"x[baprs]-[\w-]{12,}|gl"
+        + r"pat-[\w-]{16,}|AI" + r"za[\w-]{35})"
+    ),
+    "assigned credential": (
+        r"""(?:api[_-]?key|access[_-]?token|secret[_-]?(?:access[_-]?)?key|password|"""
+        + r"""client[_-]?secret|auth[_-]?token)["']?\s*[:=]\s*["']?[A-Za-z0-9_+/.=-]{12,}"""
+    ),
+    "bearer token": r"\bBear" + r"er\s+[A-Za-z0-9._~+/=-]{16,}",
+}
+RULES = {name: re.compile(pattern.encode(), re.I) for name, pattern in PATTERNS.items()}
+
+
+def test_release_tree():
+    violations = []
+    for directory, dirs, files in os.walk(ROOT, onerror=_raise_walk_error):
+        dirs[:] = sorted(set(dirs) - SKIP_DIRS)
+        for name in [*dirs, *sorted(files)]:
+            path = Path(directory, name)
+            relative = path.relative_to(ROOT)
+            contents = b""
+            if path.is_symlink():
+                contents = os.fsencode(os.readlink(path))
+                if not path.resolve().is_relative_to(ROOT) or not path.exists():
+                    violations.append(f"{relative}: unresolved or external symlink")
+            elif path.is_file():
+                if path.stat().st_size > LIMIT_BYTES:
+                    violations.append(f"{relative}: exceeds 5 MB")
+                else:
+                    contents = path.read_bytes()
+            if path.suffix.lower() in FORBIDDEN_SUFFIXES and not path.is_dir():
+                violations.append(f"{relative}: forbidden file extension")
+            for rule, pattern in RULES.items():
+                if pattern.search(os.fsencode(relative)) or pattern.search(contents):
+                    violations.append(f"{relative}: {rule}")
+    assert not violations, "\n" + "\n".join(violations)
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error

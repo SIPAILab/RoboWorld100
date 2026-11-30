@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roboworld100"
+version = "0.1.0"
+description = "Task catalog and benchmark results for RoboWorld100"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = ["numpy", "pyyaml"]
+
+[project.optional-dependencies]
+data = ["pyarrow", "h5py"]
+eval = ["torch", "torchvision", "torch-fidelity"]
+idm = ["torch", "transformers"]
+robometer = ["torch", "transformers", "accelerate"]
+ego = ["opencv-python-headless", "scipy"]
+policy = ["lerobot[pi]"]
+dev = ["pytest>=7", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["roboworld100*"]
+namespaces = false
+
+[tool.setuptools.data-files]
+"share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]
+"share/roboworld100/catalog/splits" = ["catalog/splits/README.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

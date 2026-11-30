@@ -1,0 +1,1562 @@
+[
+  {
+    "task_id": "001",
+    "description": "Pour the particles from the red cup to the blue cup.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "002",
+    "description": "Sweep the tea leaves from the table into the dustpan with the small broom.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "003",
+    "description": "Pour the small beads from the cup into the funnel.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "004",
+    "description": "Straighten the rope on the table.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "005",
+    "description": "Remove the clip from the documents.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "006",
+    "description": "Wipe the board clean with the eraser.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "007",
+    "description": "Pull out one tissue.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "008",
+    "description": "Push the sponge into the paper cup.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "009",
+    "description": "Turn the die so that the side with three dots faces up.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "010",
+    "description": "Draw a line connecting the two circles on the whiteboard with the marker.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Tianji",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "011",
+    "description": "Pour the tea leaves from the paper cup into the teapot, then put the lid on.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "012",
+    "description": "Flip over the UNO card in the middle.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "013",
+    "description": "Collect the scattered paper clips from the table with the magnet.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "014",
+    "description": "Plug the Ethernet cable into the docking station.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "015",
+    "description": "Stack the blocks on the table.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "016",
+    "description": "Place both Tower of Hanoi disks onto the center peg.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "017",
+    "description": "Arrange the three cylinders from smallest to largest, from left to right.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "018",
+    "description": "Insert the coin into the coin bank.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "019",
+    "description": "Place the egg in a slot in the egg tray.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "020",
+    "description": "Insert the straw into the milk tea cup.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "021",
+    "description": "Press the stamp onto the ink pad, then stamp the white paper once.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Flexiv",
+    "environment": "real",
+    "action_dim": 16,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "022",
+    "description": "Pick out the green toy from the pile.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "023",
+    "description": "Place the paper cup on the plate.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "024",
+    "description": "Cover the small ball on the table with the paper cup.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "025",
+    "description": "Pass the chopstick through the ring on the table.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "026",
+    "description": "Unfold the folded towel on the table.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "027",
+    "description": "Place two blocks side by side, then lay the third across them to form a bridge.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "028",
+    "description": "Use the cardboard to gather the paper clips on the table into a pile.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "029",
+    "description": "Push the plush toy into the paper cup.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "030",
+    "description": "Join the two blocks together.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Astribot",
+    "environment": "real",
+    "action_dim": 25,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "031",
+    "description": "Place the phone on the phone stand.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "032",
+    "description": "Secure the documents with the clipboard clip.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "033",
+    "description": "Pick up the trash from the table and place it in the dustpan.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "034",
+    "description": "Flip the paper cup over.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "035",
+    "description": "Wrap the rope around the post on the table.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "036",
+    "description": "Cover the toys on the table with the towel.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "037",
+    "description": "Use the spoon to transfer the small balls from the pot into the bowl.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "ALOHA",
+    "environment": "real",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "038",
+    "description": "Attach the small clip to the paper.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "039",
+    "description": "Move the box from the table to the front of the cabinet across the room.",
+    "category": "Large workspace",
+    "category_code": "T8",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "040",
+    "description": "Unlock the cabinet with the key and open the door.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "041",
+    "description": "Cut the paper strip along the black line with the scissors.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "042",
+    "description": "Open the document pouch and put the documents inside.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "043",
+    "description": "Insert the card into the card holder.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Ego",
+    "environment": "real",
+    "action_dim": 57,
+    "camera_views": "Moving global",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "044",
+    "description": "Pick up the small ball with one gripper and pass it to the other gripper.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "045",
+    "description": "Nest one paper cup inside the other.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "046",
+    "description": "Draw a triangle on the board with the whiteboard marker.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "047",
+    "description": "Pour the small balls from the toy bowl into the toy pot.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "048",
+    "description": "Use the gripper to transfer the small balls from one container to the other.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "049",
+    "description": "Open the cabinet door with the gripper.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "050",
+    "description": "Unfold the phone stand.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "051",
+    "description": "Point to the patterns on the whiteboard with the marker.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "052",
+    "description": "Use the tongs to transfer the small balls from one container to the other.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "053",
+    "description": "Turn the knob.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "054",
+    "description": "Put the cap on the marker.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "055",
+    "description": "Unzip the suitcase.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "056",
+    "description": "Separate the nested paper cups.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "057",
+    "description": "Insert the card reader into the computer's USB port.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "058",
+    "description": "Inspect the cards, turn them face down, then reveal the matching pair.",
+    "category": "Memory & occlusion",
+    "category_code": "T7",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "059",
+    "description": "Open the small case and put the items inside.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "060",
+    "description": "Stand the fallen yogurt bottle upright on the table.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "061",
+    "description": "Align the toy screw and nut, then screw them together.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "062",
+    "description": "Arrange the cylinders on the table in size order.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "063",
+    "description": "Put the cup in the drawer, close it, then reopen it and retrieve the cup.",
+    "category": "Memory & occlusion",
+    "category_code": "T7",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "064",
+    "description": "Open the drawer and put the bowl inside.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "065",
+    "description": "Move the stack of papers to the other table, then pick up the top sheet.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "066",
+    "description": "Close the notebook, put the pens in the pen holder, then place the cup on the plate.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "067",
+    "description": "Pull the sheet of paper out from under the objects.",
+    "category": "Physics-driven interaction",
+    "category_code": "T10",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "068",
+    "description": "Knock down all the dominoes.",
+    "category": "Physics-driven interaction",
+    "category_code": "T10",
+    "platform": "Finger",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Moving global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "069",
+    "description": "Place the rope in the groove.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "070",
+    "description": "Fold the towel.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "071",
+    "description": "Put the pen in the pencil case.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "072",
+    "description": "Flatten the towel.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "073",
+    "description": "Put the lid on the pot.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "074",
+    "description": "Insert each cylinder into the slot that matches its size.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "075",
+    "description": "Put the cap on the USB card reader.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "076",
+    "description": "Tie a loose knot in the thick rope.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "077",
+    "description": "Use the plate to stop the rolling ball.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "078",
+    "description": "Hide the ball under a cup, shuffle the three cups, then reveal the ball.",
+    "category": "Memory & occlusion",
+    "category_code": "T7",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "079",
+    "description": "Place two paper cups side by side, then stand the third on top of them.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "080",
+    "description": "Put the towel inside the small cabinet.",
+    "category": "Deformable objects",
+    "category_code": "T5",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "081",
+    "description": "Strike one ball with the gripper so it hits the ball in front and sends that ball into the dustpan.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "082",
+    "description": "Put the objects from the table inside the small cabinet.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "083",
+    "description": "Open the notebook on the table.",
+    "category": "Articulated objects",
+    "category_code": "T3",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "084",
+    "description": "Fold the towel and put it inside the small cabinet.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "085",
+    "description": "Plug the charger into the power strip.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "086",
+    "description": "Sweep the small balls into the dustpan with the small shovel.",
+    "category": "Tool use",
+    "category_code": "T6",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "087",
+    "description": "Move the small box from the floor onto the table.",
+    "category": "Large workspace",
+    "category_code": "T8",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "088",
+    "description": "Place one wooden block on top of the other two.",
+    "category": "High-precision tasks",
+    "category_code": "T4",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "089",
+    "description": "Inspect the colored blocks, cover them, then uncover them in the specified color order.",
+    "category": "Memory & occlusion",
+    "category_code": "T7",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "090",
+    "description": "Push the T-shaped block to the center of the table with the gripper.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "091",
+    "description": "Push the bottle to move it.",
+    "category": "Physics-driven interaction",
+    "category_code": "T10",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "092",
+    "description": "Rotate the T-shaped block on the table by 180 degrees.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "093",
+    "description": "Catch the ball rolling down the ramp with the paper cup.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "094",
+    "description": "Pick up the small balls from the table and place them in the container.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "095",
+    "description": "Stack the two plates.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "096",
+    "description": "Push the cylinder with the gripper so it rolls up the ramp.",
+    "category": "Physics-driven interaction",
+    "category_code": "T10",
+    "platform": "Gripper",
+    "environment": "real",
+    "action_dim": 20,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "097",
+    "description": "Put the three balls into the paper cup.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "UMI Single",
+    "environment": "real",
+    "action_dim": 10,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "098",
+    "description": "Push the ball with the gripper to the black marker.",
+    "category": "Dynamic interaction",
+    "category_code": "T2",
+    "platform": "UMI Single",
+    "environment": "real",
+    "action_dim": 10,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "099",
+    "description": "Place the paper cup on the plate.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "UMI Single",
+    "environment": "real",
+    "action_dim": 10,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "100",
+    "description": "Put the pen into the pen holder.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "UMI Single",
+    "environment": "real",
+    "action_dim": 10,
+    "camera_views": "Wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "101",
+    "description": "Place the croissant on the plate, with the plate and cup in their marked areas.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Simulation",
+    "environment": "sim",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "102",
+    "description": "Show both sides of the power bank to the camera, then return it green-side up.",
+    "category": "Basic manipulation",
+    "category_code": "T1",
+    "platform": "Simulation",
+    "environment": "sim",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "103",
+    "description": "Move the keyboard to the marked area and restore the surrounding obstacles.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Simulation",
+    "environment": "sim",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  },
+  {
+    "task_id": "104",
+    "description": "Place the yellow middle book in the marked area and restack the remaining books.",
+    "category": "Long-horizon tasks",
+    "category_code": "T9",
+    "platform": "Simulation",
+    "environment": "sim",
+    "action_dim": 14,
+    "camera_views": "Fixed global; wrist",
+    "split_protocol": {
+      "train": 100,
+      "eval": 20,
+      "long_rollout": 5
+    }
+  }
+]
