@@ -1,0 +1,76 @@
+extends: in_model_rl_sac.yaml
+runtime:
+  output_root: ../../outputs
+  # A distinct, shared directory per run; local tmpfs only for single-host jobs.
+  exchange_root: ???
+  reward_urls: [http://127.0.0.1:8000]
+env:
+  max_episode_steps: 240
+  eval_seed: 0
+eval:
+  eval_freq: 25000
+  eval_num_episodes: 20
+model:
+  dinov2_model: ???
+dsrl:
+  pi05_checkpoint: ???
+  precision: null
+  noise_dim: 32
+  action_chunk: 50
+  action_exec_len: 5
+  num_steps: 3
+  actor_seed: 42
+  actor_output_init_gain: 0.01
+logging:
+  mode: local  # local, offline, online; no tracking account is required
+  wandb_project: world-model-policy-learning
+  wandb_entity: null
+assets:
+  # Fill with SHA-256 identities of the actual assets used, not paths.
+  pi05_sha256: ???
+  dino_sha256: ???
+  reward_identity: ???
+  world_identity: ???
+  world_stats_sha256: ???
+  reset_manifest_sha256: ???
+  control_sha256: ???
+tianji:
+  contract_id: wrist-pi05-exec5-v1
+  reset_offset: 25
+  task: ???  # RoboMeter language instruction
+  policy_task: ???  # Exact instruction format used to fine-tune Pi0.5
+  paths:
+    reset_dir: ???
+    tokenizer: ???
+  world:
+    fps: 10
+    generation_steps: 5
+    resolution: [352, 640]
+    action_dim: 16
+    policy_execution_steps: 5
+    padded_action_steps: 16
+  control:
+    artifact: ???
+    correction_penalty_weight: 0.01
+  smoothness:
+    formula: sum_squared_excess_v2
+    multiplier: 1.0
+    lambda_v: 0.0019738817179516437
+    lambda_a: 0.004797940643397393
+  regularization:
+    reference: startup_nearzero_gaussian
+    reference_std: 0.1
+    initial_actor_std: 0.1
+    reference_kl_beta: 0.01
+    kl_mode: fixed
+    kl_target: 10.0
+    kl_beta_min: 0.01
+    kl_beta_max: 0.1
+    kl_ema_alpha: 0.05
+    kl_control_lr: 0.02
+  detector:
+    threshold: 0.92578125
+    required: 2
+    minimum_raw_step: 25
+  train_episodes: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79]
+  eval_episodes: [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]

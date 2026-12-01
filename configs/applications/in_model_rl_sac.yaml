@@ -1,0 +1,61 @@
+# Scientific defaults. All budgets are global physical steps unless stated otherwise.
+schema_version: 1
+debug: false
+log_level: INFO
+training:
+  num_envs: 8
+  num_rollouts: 500000
+  chunk_size: null
+  use_rnn: false
+  num_offline_steps: 0
+  save_interval: 10000
+  seed: 0
+buffer:
+  capacity: 500000
+  sample_ratio: 0.0
+  use_success_fail_buffer: false
+  success_fail_sample_ratio: 0.5
+policy:
+  mlp:
+    hidden_dims: [512, 512]
+    activation: relu
+    use_layer_norm: false
+    dropout_rate: 0.0
+  log_std_init: 0
+  log_std_min: -20.0
+  log_std_max: 2.0
+  use_tanh_output: true
+  deterministic: false
+value_function:
+  mlp:
+    hidden_dims: [768, 512, 256]
+    activation: relu
+    use_layer_norm: true
+    dropout_rate: 0.0
+online_algorithm:
+  learning_starts: 25000
+  ent_coef: auto
+  target_entropy: auto
+  target_update_interval: 1
+  gamma: 0.99
+  tau: 0.005
+  batch_size: 128
+  num_critics: 5
+  n_critics_to_sample: 2
+  num_critic_updates_per_actor_update: 1
+  num_updates_per_train_step: 1
+  pooled_critic_features: true
+  train_critic_with_entropy: false
+  train_actor_with_entropy: true
+  train_actor_with_kl_divergence: false
+  actor_optimizer_lr: 1.0e-5
+  actor_optimizer_eps: 1.0e-8
+  actor_optimizer_weight_decay: 1.0e-6
+  critic_optimizer_lr: 1.0e-5
+  critic_optimizer_betas: [0.95, 0.999]
+  critic_optimizer_eps: 1.0e-8
+  critic_optimizer_weight_decay: 1.0e-6
+  ent_coef_lr: 3.0e-4
+  ent_coef_update_interval: 1
+  actor_clip_grad_norm: null
+  critic_clip_grad_norm: null

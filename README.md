@@ -67,7 +67,7 @@ python scripts/evaluate.py --suite all --model cosmos3_edge --platform tianji \
 python scripts/run_long_horizon.py --models cosmos3_nano cosmos3_edge --bootstrap-resamples 10000 --seed 42 --dry-run
 ```
 
-**Run the application protocols.** The in-model RL release includes the verified Table 20 reward and penalty equations, Table 21 configuration, and trainer interface. The full SAC+DSRL training loop is planned for an upcoming update. [Policy and RL](docs/policy_and_rl.md)
+**Run the application protocols.** The in-model RL trainer learns a 32D noise policy for frozen Pi0.5 with reference-KL SAC. Collectors score simulated wrist-image histories through RoboMeter HTTP and exchange projected five-command chunks with persistent world-model workers. The guide covers asset preparation, preflight, distributed training and resume. [Policy and RL](docs/policy_and_rl.md)
 
 ```sh
 python scripts/run_play_ablation.py --config configs/applications/play_ablation.yaml --dry-run

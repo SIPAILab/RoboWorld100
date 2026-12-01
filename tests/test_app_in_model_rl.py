@@ -76,7 +76,9 @@ def test_motion_derivatives_history_scaling_and_step_reward():
     assert cv == 11.25
     assert ca == 7.5
     penalty = r.compute_dynamics_penalty(0.25, cv, ca)
-    assert penalty == pytest.approx(-0.01 * 0.25 - 0.001974 * 11.25 - 0.004798 * 7.5)
+    assert penalty == pytest.approx(
+        -0.01 * 0.25 - 0.0019738817179516437 * 11.25 - 0.004797940643397393 * 7.5
+    )
     assert r.compute_step_reward(0.6, penalty) == pytest.approx(-0.4 + penalty)
     assert r.compute_step_reward(0.6, penalty, 2) == pytest.approx(0.2 + penalty)
 
@@ -142,7 +144,10 @@ def test_exact_table21_and_trainer_boundary():
     with pytest.raises(ValueError):
         DSRLConfig.from_mapping(dict(values["hyperparameters"], tau=1))
     assert LatentNoisePolicy.__abstractmethods__ == {"sample"}
-    assert InModelRLTrainer.__abstractmethods__ == {"train"}
+    trainer = InModelRLTrainer(DSRLConfig())
+    plan = trainer.train("pour_balls", "play_dsrl", dry_run=True)
+    assert plan["runtime_config"]["dsrl"]["noise_dim"] == expected["noise_dim"]
+    assert "assets.control_sha256" in plan["required_fields"]
 
 
 def test_rl_cli(model_tmpdir):
@@ -150,5 +155,28 @@ def test_rl_cli(model_tmpdir):
     out = model_tmpdir / "unused"
     flags = ["--task", "clean_tea_residue", "--simulator-arm", "play_dsrl", "--output-dir", out]
     assert json.loads(cli(*flags, "--dry-run").stdout)["hyperparameters"]["discount"] == 0.99
-    assert "NotImplementedError: The full SAC+DSRL training loop" in cli(*flags, check=False).stderr
+    failure = cli(*flags, check=False)
+    assert failure.returncode and "Fill the live recipe fields" in failure.stderr
     assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "mode", ["train", "preflight", "world-worker", "prepare-resets", "calibrate"]
+)
+def test_cli_modes(mode, model_tmpdir):
+    out = model_tmpdir / "untouched"
+    cmd = ["--mode", mode]
+    if mode in ("train", "prepare-resets", "calibrate"):
+        cmd.extend(["--output-dir", str(out)])
+    plan = json.loads(cli(*cmd, "--dry-run").stdout)
+    assert plan["mode"] == mode and not out.exists()
+    assert "--dry-run" in cli("--mode", mode, "--help").stdout
+
+
+def test_prepare_resets_entrypoint(model_tmpdir):
+    script = ROOT / "scripts/prepare_rl_resets.py"
+    out = model_tmpdir / "resets"
+    args = [sys.executable, str(script)]
+    assert "--source-dataset" in subprocess.check_output(args + ["--help"], text=True)
+    plan = subprocess.check_output(args + ["--dry-run", "--output", str(out)], text=True)
+    assert json.loads(plan)["offset"] == 25 and not out.exists()

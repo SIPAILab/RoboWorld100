@@ -29,12 +29,12 @@ Human reviewers use one explicit completion criterion per task. Pass a JSON list
 
 ## In-model RL and real-robot transfer
 
-The verified release implements the Table 20 numerical reference, Table 21 settings, and trainer interfaces. The full SAC+DSRL training loop is planned for an upcoming update. `scripts/run_in_model_rl.py` validates the configuration with `--dry-run`. The arms are `base`, `task_centered_dsrl` and `play_dsrl`. Across pour balls, clean tea residue, and roll a dice, with 20 real trials per task and arm, mean success was 26.7%, 33.3%, and 63.3%, respectively.
+Frozen Pi0.5 decodes a 32D bounded latent into a 50-step command horizon. Each collector executes five steps at 10 Hz and observes a frozen DINOv2 wrist embedding, 16D command-feedback state and 14D previous normalized joint velocity. Rank zero inserts transitions in rank order into a global FIFO replay, updates the SAC learner and broadcasts the actor. The `base` arm evaluates Pi0.5 with its native noise. The `task_centered_dsrl` and `play_dsrl` arms use the corresponding learned simulator and share the base policy, reset cohort and budget. Across pour balls, clean tea residue, and roll a dice, with 20 real trials per task and arm, mean success was 26.7%, 33.3%, and 63.3%, respectively.
 
 ### Table 20. Latent policy, reward, and updates
 
 - Draw $u=\mu+\sigma\odot\epsilon$ with standard normal $\epsilon$, and set $z=b\tanh u$. Repeat the same latent over the frozen generator’s $H$ steps and take the first $K$ commands. Pre-tanh Gaussian KL to the reference is $\tfrac12\sum_i[(\sigma_i^2+(\mu_i-\mu_{r,i})^2)/\sigma_{r,i}^2-1+2\log(\sigma_{r,i}/\sigma_i)]$.
-- For each joint and command, clip the raw target to the intersection of the joint bounds and $[a_{prev}-\Delta,a_{prev}+\Delta]$. Carry the last projected command and velocity across chunks. Exclude the two gripper coordinates (indices 7 and 15) from joint projection and motion costs. $C_c$ is the **mean** squared correction $(a_{raw}-a)^2/\Delta^2$ over executed steps and joints.
+- For each joint and command, clip the raw target to the intersection of the joint bounds and $[a_{prev}-\Delta,a_{prev}+\Delta]$. Carry the last projected command and velocity across chunks. The runtime constrains all 16 coordinates to the world model’s support. Calibration gives grippers their full position span as the per-step limit. Correction and angular motion costs exclude gripper coordinates 7 and 15. The numerical helper applies gripper bounds with `project_grippers=True`. $C_c$ is the **mean** squared correction $(a_{raw}-a)^2/\Delta^2$ over executed steps and joints.
 - Compute $v=(a-a_{prev})/\delta$ and $a'= (v-v_{prev})/\delta$ for command interval $\delta$. Divide by per-joint velocity and acceleration scales to obtain $\tilde v,\tilde a$. Define $E(x)=\max(|x|-1,0)^2$ and $H(x)=\tfrac12\min(|x|,1)^2+\max(|x|-1,0)$. The motion costs are **sums** over steps and joints, $C_v=\sum(\tilde v^2+E(\tilde v))$ and $C_a=\sum(H(\tilde a)+E(\tilde a))$.
 - Query frozen Robometer progress on the updated causal visual history and instruction. The step reward is $r=-1+w_p p-\lambda_c C_c-\lambda_v C_v-\lambda_a C_a$.
 - The critic target is $y=r+\gamma^K(1-d)\operatorname{mean}_{j\in I}Q'_j(x',z')$ with a new policy sample and a sampled pair of target critics. Time-limit truncation keeps $d=0$. Minimize mean squared critic error against the stopped target. The temperature loss is $-\mathbb{E}[\log\alpha\,\operatorname{sg}(\log\pi+\mathcal H_{tar})]$. Update target parameters as $(1-\tau)\bar\omega+\tau\omega$. [Numerical reference](../roboworld100/applications/in_model_rl/reward.py)
@@ -53,4 +53,13 @@ The verified release implements the Table 20 numerical reference, Table 21 setti
 | Warmup / maximum training steps / maximum episode steps | 25,000 / 500,000 / 240 |
 | Progress weight / correction / velocity / acceleration coefficients | 1 / 0.010 / 0.001974 / 0.004798 |
 
-Implement `LatentNoisePolicy.sample` to return the bounded latent, log probability, pre-tanh mean and standard deviation. Implement `InModelRLTrainer.train(task, simulator_arm, output_dir)` using its environment, frozen generator, and prefix scorer. Store chunk transitions in replay and keep the reference policy, generator, world model, and reward model frozen. [Trainer integration](../roboworld100/applications/in_model_rl/README.md) · [Table 21 config](../configs/applications/dsrl_sac.yaml) · [Frozen assets](checkpoints_and_data.md)
+The published table rounds the motion coefficients. The live `sum_squared_excess_v2` recipe uses $\lambda_v=0.0019738817179516437$ and $\lambda_a=0.004797940643397393$. Discount is 0.99 per physical step and $0.99^5=0.9509900499$ per replay transition. KL sums the latent dimensions before averaging the replay batch. Actor entropy remains active alongside the reference KL. [Table 21 summary](../configs/applications/dsrl_sac.yaml) · [Live recipe](../configs/applications/in_model_rl_world_model.yaml)
+
+### Running the learner
+
+Prepare the aligned resets and training-only motion calibration, then fill the live recipe with checkpoint identities, paths, both task prompts, the exchange root and reward URL. Run preflight before allocating frozen models. Start a persistent backend factory process for each collector, then launch training with `torchrun`. For full resume, reuse the same run directory, recipe and collector count and pass `--resume`. [Commands and worker contract](../roboworld100/applications/in_model_rl/README.md) · [Asset schemas](checkpoints_and_data.md)
+
+```sh
+python scripts/prepare_rl_resets.py --dry-run
+python scripts/run_in_model_rl.py --mode preflight --dry-run
+```

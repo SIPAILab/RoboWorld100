@@ -1,6 +1,21 @@
-"""Shared Table 21 settings for Tianji real-robot transfer."""
+"""Portable configuration for the bimanual execute-five interface."""
 
+import hashlib
+import json
+import math
 from dataclasses import dataclass, fields
+from pathlib import Path
+from types import SimpleNamespace
+
+from roboworld100.models.base import RESOURCE_ROOT
+
+DEFAULT_RECIPE = RESOURCE_ROOT / "configs/applications/in_model_rl_world_model.yaml"
+
+TIANJI_ACTION16_SOURCE_COLUMNS = (0, 1, 2, 3, 4, 5, 6, 28, 7, 8, 9, 10, 11, 12, 13, 29)
+
+
+LAMBDA_V = 0.0019738817179516437
+LAMBDA_A = 0.004797940643397393
 
 TASKS = ("pour_balls", "clean_tea_residue", "roll_a_dice")
 ARMS = ("base", "task_centered_dsrl", "play_dsrl")
@@ -49,3 +64,125 @@ class DSRLConfig:
         if config != cls():
             raise ValueError("Hyperparameters differ from the matched Table 21 protocol")
         return config
+
+
+def load_recipe(path=None):
+    from omegaconf import OmegaConf
+
+    from .rpl.reproducibility import load_experiment_config
+
+    path = Path(path or DEFAULT_RECIPE).resolve()
+    cfg = load_experiment_config(path)
+    OmegaConf.resolve(cfg)
+    missing = sorted(OmegaConf.missing_keys(cfg))
+    if missing:
+        raise ValueError("Fill the live recipe fields: " + ", ".join(missing))
+    if cfg.dsrl.noise_dim != 32 or cfg.dsrl.action_chunk != 50 or cfg.dsrl.action_exec_len != 5:
+        raise ValueError("adapter requires single 32D noise, horizon 50, execute 5")
+    if cfg.training.chunk_size is not None or cfg.online_algorithm.train_actor_with_kl_divergence:
+        raise ValueError("chunk actor and entropy-replacing KL are unsupported")
+    if (
+        cfg.tianji.world.fps != 10
+        or cfg.env.max_episode_steps <= 0
+        or cfg.env.max_episode_steps % 5
+    ):
+        raise ValueError("10 Hz and an execute-five-aligned horizon are required")
+    n = int(cfg.training.num_envs)
+    if n < 1:
+        raise ValueError("num_envs must be positive")
+    for key in ("num_rollouts", "save_interval"):
+        if int(cfg.training[key]) <= 0 or int(cfg.training[key]) % (5 * n):
+            raise ValueError(f"training.{key} must be a positive multiple of 5*num_envs")
+    if cfg.eval.eval_freq <= 0 or cfg.eval.eval_freq % 5:
+        raise ValueError("eval_freq must be a positive multiple of five")
+    if cfg.online_algorithm.learning_starts < 0 or cfg.online_algorithm.learning_starts % 5:
+        raise ValueError("warmup is a nonnegative physical-step count divisible by five")
+    train, val = list(cfg.tianji.train_episodes), list(cfg.tianji.eval_episodes)
+    if (
+        not train
+        or not val
+        or len(set(train)) != len(train)
+        or len(set(val)) != len(val)
+        or set(train) & set(val)
+    ):
+        raise ValueError("train/validation IDs must be nonempty, unique and disjoint")
+    if any(type(i) is not int or i < 0 for i in train + val):
+        raise ValueError("invalid episode ID")
+    if cfg.eval.eval_num_episodes != len(val):
+        raise ValueError("eval count must match IDs")
+    if len(cfg.runtime.reward_urls) not in (1, n):
+        raise ValueError("provide one shared reward URL or one per rank")
+    if cfg.logging.mode not in ("local", "offline", "online"):
+        raise ValueError("invalid logging mode")
+    if not str(cfg.tianji.task).strip() or not str(cfg.tianji.policy_task).strip():
+        raise ValueError("task text must be explicit")
+    for value in (
+        cfg.tianji.regularization.reference_kl_beta,
+        cfg.tianji.control.correction_penalty_weight,
+    ):
+        if not math.isfinite(float(value)) or value < 0:
+            raise ValueError("invalid coefficient")
+    for section, key in [
+        (cfg.dsrl, "pi05_checkpoint"),
+        (cfg.model, "dinov2_model"),
+        (cfg.runtime, "output_root"),
+        (cfg.runtime, "exchange_root"),
+        (cfg.tianji.control, "artifact"),
+    ]:
+        v = Path(section[key]).expanduser()
+        section[key] = str(v if v.is_absolute() else (path.parent / v).resolve())
+    for key, value in cfg.tianji.paths.items():
+        v = Path(value).expanduser()
+        cfg.tianji.paths[key] = str(v if v.is_absolute() else (path.parent / v).resolve())
+    return cfg
+
+
+def algorithm_metadata(cfg):
+    from omegaconf import OmegaConf
+
+    artifact = Path(cfg.tianji.control.artifact)
+
+    def convert(value):
+        return OmegaConf.to_container(value, resolve=True)
+
+    return dict(
+        contract_id=cfg.tianji.contract_id,
+        control_sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
+        assets=convert(cfg.assets),
+        policy=convert(cfg.policy),
+        value_function=convert(cfg.value_function),
+        algorithm=convert(cfg.online_algorithm),
+        regularization=convert(cfg.tianji.regularization),
+        correction_penalty=cfg.tianji.control.correction_penalty_weight,
+        smoothness=convert(cfg.tianji.smoothness),
+        detector=convert(cfg.tianji.detector),
+        world=convert(cfg.tianji.world),
+        **({"experiment": dict(cfg.experiment)} if cfg.get("experiment") else {}),
+        task=cfg.tianji.task,
+        policy_task=cfg.tianji.policy_task,
+        reset_offset=cfg.tianji.reset_offset,
+        horizon=cfg.env.max_episode_steps,
+        train_episodes=list(cfg.tianji.train_episodes),
+        eval_episodes=list(cfg.tianji.eval_episodes),
+        collection_ranks=cfg.training.num_envs,
+        seed=cfg.training.seed,
+        actor_seed=cfg.dsrl.actor_seed,
+        buffer_capacity=cfg.buffer.capacity,
+        save_interval=cfg.training.save_interval,
+        eval_freq=cfg.eval.eval_freq,
+    )
+
+
+def checkpoint_contract(cfg):
+    digest = hashlib.sha256(
+        json.dumps(algorithm_metadata(cfg), sort_keys=True).encode()
+    ).hexdigest()
+    return SimpleNamespace(
+        official_contract=SimpleNamespace(checkpoint_compatibility_id=cfg.tianji.contract_id),
+        contract_sha256=digest,
+    )
+
+
+def validate_algorithm_metadata(metadata, cfg):
+    if metadata != algorithm_metadata(cfg):
+        raise ValueError("incompatible model, data or algorithm contract")

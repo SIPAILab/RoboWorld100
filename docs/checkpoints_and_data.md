@@ -58,3 +58,13 @@ python -c 'from roboworld100.data.ego_reconstruction.assets import verify_assets
 ```
 
 For forthcoming uploads, match the published revision and verify its supplied digest list once available. When evaluating pairs, the reader also checks any declared archive and decoded-frame hashes. [Evaluation protocol](evaluation_protocol.md)
+
+## In-model RL assets and identities
+
+Start from the [world-model recipe](../configs/applications/in_model_rl_world_model.yaml). Its SAC parent supplies the shared learner settings. Resolve each `???` in a local recipe. Model and reset paths are relative to the selected recipe. Set the Pi0.5 and DINOv2 identities to the SHA-256 digests of their respective `model.safetensors` files. The loader expects single-file weights. Supply the checkpoint’s tokenizer, LeRobot processors and two wrist camera inputs, and a LeRobot Pi0.5 implementation that accepts external flow noise.
+
+`scripts/prepare_rl_resets.py` joins a 100-episode, 10 Hz LeRobot corpus to processed world episodes at the exact reset offset, normally frame 25. Each reset NPZ contains the episode ID, frame index, uint8 RGB mosaic of shape 352×640×3 and 16 float32 absolute coordinates. The 30D source column order is `[0,1,2,3,4,5,6,28,7,8,9,10,11,12,13,29]`. The reset manifest hashes every NPZ. Enter its printed digest in `assets.reset_manifest_sha256`.
+
+Calibration reads only the requested training IDs from demonstration NPZs containing `frame_index`, `actions` and `states`. The `command-motion-v1` JSON records the split, reset offset, position quantiles, per-step limits, and per-joint P95 velocity and acceleration scales. Use the physical normalization file belonging to the chosen world checkpoint. Set both `assets.world_stats_sha256` and the printed `assets.control_sha256`. The worker verifies its backend identity and statistics digest. Record the frozen HTTP service’s identity from its deployment in `assets.reward_identity`.
+
+RoboMeter loads from the manifest-pinned external checkout under `ROBOWORLD100_THIRD_PARTY_ROOT/robometer`. The release does not bundle `vendor/robometer`. Pi0.5, DINOv2, the reward model, and world-model weights are supplied separately. [Component manifest](../third_party/manifest.json) · [Training and resume commands](../roboworld100/applications/in_model_rl/README.md)

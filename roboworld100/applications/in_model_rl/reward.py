@@ -6,7 +6,7 @@ indices 7 and 15 are grippers. Motion functions return joint-only arrays.
 
 import numpy as np
 
-from .config import DSRLConfig
+from .config import LAMBDA_A, LAMBDA_V, DSRLConfig
 
 _DEFAULT = DSRLConfig()
 _JOINTS = [*range(7), *range(8, 15)]
@@ -48,14 +48,22 @@ def gaussian_kl_divergence(mu, sigma, mu_ref, sigma_ref):
     return 0.5 * np.sum((s / ref) ** 2 + shift**2 - 1 + 2 * np.log(ref / s), axis=-1)
 
 
-def project_action_chunk(raw_actions, prev_action, lower_bounds, upper_bounds, max_delta):
+def project_action_chunk(
+    raw_actions, prev_action, lower_bounds, upper_bounds, max_delta, *, project_grippers=False
+):
+    """Apply recursive constraints. Include grippers for world-model execution."""
     raw = _chunk(raw_actions)
     projected = raw.copy()
-    joint_slice = _JOINTS if raw.shape[1] == 16 else slice(None)
+    joint_slice = _JOINTS if raw.shape[1] == 16 and not project_grippers else slice(None)
     width = raw[:, joint_slice].shape[1]
-    previous = _vector(prev_action, width)
-    lo, hi = _vector(lower_bounds, width), _vector(upper_bounds, width)
-    delta = _positive(_vector(max_delta, width))
+
+    def bounds(values):
+        values = _finite(values)
+        return np.broadcast_to(values if project_grippers else _joints(values), (width,))
+
+    previous = bounds(prev_action)
+    lo, hi = bounds(lower_bounds), bounds(upper_bounds)
+    delta = _positive(bounds(max_delta))
     for k, command in enumerate(raw[:, joint_slice]):
         lower, upper = np.maximum(lo, previous - delta), np.minimum(hi, previous + delta)
         if (lower > upper).any():
@@ -118,8 +126,8 @@ def compute_dynamics_penalty(
     acceleration,
     *,
     lambda_c=_DEFAULT.lambda_c,
-    lambda_v=_DEFAULT.lambda_v,
-    lambda_a=_DEFAULT.lambda_a,
+    lambda_v=LAMBDA_V,
+    lambda_a=LAMBDA_A,
 ):
     """Combine the three computed costs for one executed chunk."""
     return -lambda_c * correction - lambda_v * velocity - lambda_a * acceleration
