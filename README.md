@@ -1,14 +1,76 @@
-# RoboWorld100: Learning and Evaluating Robot World Models from Diverse Play
+<div align="center">
 
-RoboWorld100 asks whether an action-conditioned world model can predict what a robot sees, what moves, and how far a task progresses. Its human-play trajectories include partial attempts, failures, and recoveries alongside successful executions.
+<img src="assets/wordmark.webp" width="460" alt="RoboWorld100" />
 
-[Project Page](https://roboworld100.github.io/) · **Paper / arXiv** (link pending) · **Dataset (HuggingFace)** (upload pending) · **Checkpoints (HuggingFace)** (upload pending)
+<h3>Learning and Evaluating Robot World Models from Diverse Play</h3>
 
-## Highlights
+<p>
+  <a href="https://roboworld100.github.io/"><img src="https://img.shields.io/badge/Project_Page-roboworld100.github.io-0F766E?style=flat-square&logo=googlechrome&logoColor=white" alt="Project Page" /></a>
+  <img src="https://img.shields.io/badge/Paper-Coming_Soon-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="Paper" />
+  <img src="https://img.shields.io/badge/Dataset-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Dataset" />
+  <img src="https://img.shields.io/badge/Checkpoints-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Checkpoints" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
+</p>
 
-- **Data.** About 13,000 human-play trajectories span 104 task-platform settings, 10 interaction categories, 9 collection platforms, and 6 camera-view types. Each setting reserves 20 episodes for evaluation and five for long rollouts. [Task catalog](catalog/task_catalog.json)
-- **Prediction.** Cosmos Nano, Cosmos Edge, DreamDojo-2B, and GigaWorld-1 predict video under recorded actions. Paired reference and generated trajectories support three axes of evaluation (visual quality, action consistency, task progress) and three-stage long-horizon stability analysis. [Evaluation protocol](docs/evaluation_protocol.md)
-- **Policy applications.** Switching the simulator’s training data from task-centered demonstrations to play reduced the fixed policy’s mean absolute success-rate gap to the real robot from **40 to 15 percentage points**. In a separate transfer experiment, mean real-robot success rose from **26.7%** for the base policy to **63.3%** for play-trained DSRL (+36.6 pp using the reported rates). Task-centered DSRL reached **33.3%**. [Policy and RL](docs/policy_and_rl.md)
+<p>
+  <strong>Haowen Gong</strong><sup>2*†</sup>,
+  <strong>Qiming Qiu</strong><sup>3*†</sup>,
+  <strong>Mazeyu Ji</strong><sup>1*</sup>,
+  <strong>Zhongyuan Bao</strong><sup>3</sup>,
+  <strong>Zijian Wu</strong><sup>4†</sup>,<br/>
+  <strong>Kaiyan Xiao</strong><sup>5†</sup>,
+  <strong>Zhe Cheng</strong><sup>5†</sup>,
+  <strong>Shengzhe Gan</strong><sup>6†</sup>,
+  <strong>Xinglei Yu</strong><sup>3†</sup>,
+  <strong>Fangneng Zhan</strong><sup>7✉</sup>
+</p>
+
+<p>
+  <sup>1</sup>Simate &nbsp;·&nbsp;
+  <sup>2</sup>Shanghai Jiao Tong University &nbsp;·&nbsp;
+  <sup>3</sup>Fudan University &nbsp;·&nbsp;
+  <sup>4</sup>Nanjing University &nbsp;·&nbsp;
+  <sup>5</sup>Tongji University &nbsp;·&nbsp;
+  <sup>6</sup>SUSTech &nbsp;·&nbsp;
+  <sup>7</sup>HKUST<br/>
+  <sub>* Equal contribution &nbsp;·&nbsp; † Work done during internship at Simate &nbsp;·&nbsp; ✉ Corresponding author</sub>
+</p>
+
+<p>
+  <a href="#overview">Overview</a> &nbsp;|&nbsp;
+  <a href="#overall-world-model-prediction">Benchmark Results</a> &nbsp;|&nbsp;
+  <a href="#installation-and-third-party-setup">Installation</a> &nbsp;|&nbsp;
+  <a href="#quickstart">Quickstart</a> &nbsp;|&nbsp;
+  <a href="#documentation">Documentation</a> &nbsp;|&nbsp;
+  <a href="#citation">Citation</a>
+</p>
+
+</div>
+
+![RoboWorld100 Overview](assets/overview.webp)
+
+---
+
+## News and Release Status
+
+- [x] **Codebase & Benchmark Release (`v0.1.0`)**: Released the full RoboWorld100 software suite—9-platform data preparation, Ego 6-camera hand reconstruction, 4 world-model adapters with pinned upstream patches, 3-axis & long-horizon evaluation, matched-budget play ablation, closed-loop $\pi_{0.5}$ policy evaluation, and the full In-Model RL (Reference-KL SAC + DSRL) trainer.
+- [x] **Project Page**: Interactive 104-setting task explorer and video rollouts are live at [roboworld100.github.io](https://roboworld100.github.io/).
+- [ ] **Paper / arXiv**: Link pending public posting.
+- [ ] **HuggingFace Dataset & Checkpoints**: 104-setting human-play trajectories (~13,000 episodes), adapted world-model weights, and 9 frozen platform IDMs are pending upload ([Checkpoint and data guide](docs/checkpoints_and_data.md)).
+
+## Overview
+
+**RoboWorld100** is a human-play dataset, benchmark, and evaluation suite for action-conditioned robot world models. Rather than collecting only scripted successes, operators freely explore each task—capturing partial attempts, failures, recoveries, and alternative strategies—to test whether learned world models accurately predict **what a robot sees**, **what moves**, and **how far a task progresses**.
+
+### Key Highlights
+
+- **104 Playable Micro-Worlds across 9 Platforms.** ~13,000 trajectories span **104 task–platform settings**, **10 interaction categories** (T1–T10), **9 embodiments** (10D–57D actions: Tianji, ALOHA, Flexiv, Astribot T1, ARX Simulation, DAS Gripper, DAS Finger, UMI Single, and 6-camera Ego), and **6 camera-view types**, with leak-free `100 / 20 / 5` episode splits ([Task catalog](catalog/task_catalog.json) · [Platform specs](catalog/platforms.yaml)).
+- **Four Action-Conditioned World Models.** Unified training and paired rollout interfaces for **Cosmos Nano**, **Cosmos Edge**, **DreamDojo-2B**, and **GigaWorld-1** (with minimal audited patches pinned to exact upstream revisions in [third_party/manifest.json](third_party/manifest.json)).
+- **Three-Axis & Long-Horizon Evaluation.** Paired ground-truth and generated rollouts are scored across visual fidelity (MAE, MSE, PSNR, SSIM, Frame FID, R3D-18 FVD), action consistency (9 frozen platform IDMs: 7 SigLIP2 + 2 GR00T), task progress (Robometer-4B), and 3-stage Early/Middle/Late degradation with 10,000 paired trajectory bootstrap resamples ([Evaluation protocol](docs/evaluation_protocol.md)).
+- **Downstream Policy Transfer & In-Model RL.** Switching simulator training data from task-centered demonstrations to matched-budget play reduced a fixed $\pi_{0.5}$ policy’s mean absolute sim-to-real success-rate gap from **40 → 15 percentage points**. Training residual-noise DSRL + Reference-KL SAC inside the learned world model raised real-robot success from **26.7%** (base) and **33.3%** (task-centered DSRL) to **63.3%** (play-trained DSRL, **+36.6 pp**) ([Policy and RL](docs/policy_and_rl.md)).
+
+![RoboWorld100 Pipeline](assets/pipeline.webp)
 
 ## Overall World-Model Prediction
 
@@ -23,9 +85,20 @@ Evaluation split. Arrows indicate the preferred direction. Position, rotation, a
 
 Categories are equally weighted; motion excludes Ego and uses an independent IDM subset for Gripper. †GigaWorld evaluates non-Ego only.
 
-## Installation and third-party setup
+## Documentation
 
-From the repository root in a Python 3.10+ environment, install the editable package and export the sample paths. Set local paths in your own copy of [.env.example](.env.example) as needed.
+| Guide | What It Covers |
+| --- | --- |
+| [Dataset and Schema](docs/dataset_and_schema.md) | 104 settings, 9 platform action schemas (10D–57D), split contracts, normalization, and Ego 6-camera reconstruction |
+| [Models and Training](docs/models_and_training.md) | Cosmos Nano/Edge, DreamDojo-2B, and GigaWorld-1 adaptation, rollout splits (`evaluation`, `long_rollout`), and patches |
+| [Evaluation Protocol](docs/evaluation_protocol.md) | Paired rollout integrity, video metrics, 9 frozen IDMs, Robometer-4B progress scoring, and 3-stage stability bootstrap |
+| [Policy and RL](docs/policy_and_rl.md) | Matched-budget play ablation, closed-loop $\pi_{0.5}$ simulator evaluation, and Table 20/21 In-Model RL specifications |
+| [In-Model RL Trainer Guide](roboworld100/applications/in_model_rl/README.md) | Reset preparation, motion calibration, RoboMeter HTTP server, world-model worker contract, `torchrun` training & resume |
+| [Checkpoints and Data](docs/checkpoints_and_data.md) | Artifact manifest, SHA-256 verification commands, external Ego asset sources, and RL checkpoint identities |
+
+## Installation and Third-Party Setup
+
+From the repository root in a Python 3.10+ environment, install the editable package, export the sample paths from [.env.example](.env.example), and preview the pinned external checkouts:
 
 ```sh
 pip install -e ".[dev]"
@@ -35,20 +108,34 @@ set +a
 ./scripts/setup_third_party.sh --dest "$ROBOWORLD100_THIRD_PARTY_ROOT" --dry-run
 ```
 
-The last command lists six pinned source revisions and their destinations. Remove `--dry-run` to fetch and patch fresh checkouts. For training or scoring, install the selected upstream’s native dependencies, the relevant package extras, and its separately distributed weights. [Model setup](docs/models_and_training.md) · [Checkpoint and data guide](docs/checkpoints_and_data.md)
+Remove `--dry-run` to clone all six pinned upstream repositories (`cosmos-framework`, `dreamdojo`, `giga-world-1`, `robometer`, `groot-dreams`, `hggt`) and apply the minimal release patches automatically. When `ROBOWORLD100_THIRD_PARTY_ROOT` is set, IDM (`groot-dreams`), progress evaluation (`robometer`), and Ego reconstruction (`hggt`) discover their external checkouts automatically.
+
+Install optional dependency groups matching the workflows you run:
+
+| Extra | Purpose |
+| --- | --- |
+| `pip install -e ".[data]"` | 9-platform dataset conversion (`pyarrow`, `h5py`, `opencv-python-headless`, `mcap`, `av`, `protobuf`) |
+| `pip install -e ".[eval]"` | Video quality metrics (PSNR, SSIM, Frame FID, R3D-18 FVD) and statistical aggregation |
+| `pip install -e ".[idm]"` / `".[robometer]"` | Frozen SigLIP2/GR00T IDM scoring and Robometer-4B progress evaluation |
+| `pip install -e ".[ego]"` | 6-camera Ego Double Sphere calibration, HGGT/MANO reconstruction, and optional WiLoR detector |
+| `pip install -e ".[policy]"` / `".[rl]"` | Frozen LeRobot $\pi_{0.5}$ closed-loop evaluation and distributed In-Model RL (SAC + DSRL) |
 
 ## Quickstart
 
-These commands print the actual configurations from a fresh checkout. They work before the data and weights arrive. For an asset-backed run, the linked guides specify the inputs, checkpoints, and output directories each command needs.
+All commands below run cleanly with `--dry-run` from a fresh checkout (after sourcing `.env.example`) to print resolved configurations and launch plans before data or checkpoints are downloaded. For asset-backed runs, see the linked guides.
 
-**Prepare data and reconstruct Ego hands.** Inspect Tianji’s split and action contract, then the six-camera reconstruction settings. [Dataset and schema](docs/dataset_and_schema.md)
+### 1. Prepare Data and Reconstruct Ego Hands
+
+Inspect Tianji’s split and 16D action contract, and Ego’s six-camera reconstruction settings ([Dataset and schema](docs/dataset_and_schema.md)):
 
 ```sh
 python scripts/prepare_data.py --config configs/platforms/tianji.yaml --dry-run
 python scripts/reconstruct_ego_hands.py --config configs/platforms/ego.yaml --input-has-vio --dry-run
 ```
 
-**Adapt a world model and roll it out.** Use the same model, platform, and prepared data for both stages. [Models and training](docs/models_and_training.md)
+### 2. Adapt a World Model and Roll It Out
+
+Use the same `--model`, `--platform`, and prepared data directory for training and paired rollout generation ([Models and training](docs/models_and_training.md)):
 
 ```sh
 python scripts/train_world_model.py --model cosmos3_edge --platform tianji \
@@ -58,7 +145,9 @@ python scripts/rollout_world_model.py --model cosmos3_edge --platform tianji --s
   --output-dir "$ROBOWORLD100_OUTPUT_ROOT/pairs" --dry-run
 ```
 
-**Score predictions.** Inspect the frozen IDM recipe, the three evaluation axes, and the bootstrap settings for long rollouts. [Evaluation protocol](docs/evaluation_protocol.md)
+### 3. Score Predictions and Long-Horizon Stability
+
+Inspect the frozen IDM recipe, three-axis paired evaluator, and 10,000-resample bootstrap stability suite ([Evaluation protocol](docs/evaluation_protocol.md)):
 
 ```sh
 python scripts/train_idm.py --platform tianji --backend siglip2 --dry-run
@@ -67,34 +156,42 @@ python scripts/evaluate.py --suite all --model cosmos3_edge --platform tianji \
 python scripts/run_long_horizon.py --models cosmos3_nano cosmos3_edge --bootstrap-resamples 10000 --seed 42 --dry-run
 ```
 
-**Run the application protocols.** The in-model RL trainer learns a 32D noise policy for frozen Pi0.5 with reference-KL SAC. Collectors score simulated wrist-image histories through RoboMeter HTTP and exchange projected five-command chunks with persistent world-model workers. The guide covers asset preparation, preflight, distributed training and resume. [Policy and RL](docs/policy_and_rl.md)
+### 4. Policy Applications and In-Model RL
+
+Run matched-budget play ablation, closed-loop $\pi_{0.5}$ simulator evaluation, or the Tianji In-Model RL pipeline (reset alignment, motion calibration, asset preflight, persistent world-model workers, and distributed Reference-KL SAC + DSRL training) ([Policy and RL](docs/policy_and_rl.md) · [In-Model RL guide](roboworld100/applications/in_model_rl/README.md)):
 
 ```sh
 python scripts/run_play_ablation.py --config configs/applications/play_ablation.yaml --dry-run
 python scripts/run_closed_loop_policy.py --task wipe_whiteboard --dry-run
+python scripts/prepare_rl_resets.py --dry-run
+python scripts/run_in_model_rl.py --mode preflight --dry-run
 python scripts/run_in_model_rl.py --task pour_balls --simulator-arm play_dsrl --dry-run
 ```
 
-## Repository layout
+## Repository Structure
 
 ```text
-catalog/                Task inventory, platform specifications, split contract, results
-configs/                Platform, model, evaluation, and application recipes
-docs/                   Dataset, training, evaluation, policy, and asset guides
-roboworld100/
-├── catalog.py          Catalog access and validation
-├── data/               Platform adapters, preparation, and Ego reconstruction
-├── models/             World-model training and rollout adapters
-├── eval/               Paired scoring, aggregation, and long-horizon analysis
-└── applications/       Play ablation, closed-loop policy evaluation, and in-model RL
-scripts/                Command-line entry points
-tests/                  Protocol, CLI, documentation, and release checks
-third_party/            Pinned source manifest and compatibility patches
+RoboWorld100/
+├── assets/                     Overview, pipeline, and wordmark figures
+├── catalog/                    104-setting task catalog, 9 platform specs, splits, benchmark results
+├── configs/                    Platform, model, evaluation, and application YAML recipes
+├── docs/                       Dataset, training, evaluation, policy/RL, and checkpoint guides
+├── LICENSES/                   MIT notices for bundled in-model RL runtime components
+├── roboworld100/
+│   ├── catalog.py              Catalog access, validation, and installed-resource resolution
+│   ├── third_party.py          Automatic checkout discovery for pinned upstream packages
+│   ├── data/                   9 platform adapters, calibration, splits, and Ego 6-cam reconstruction
+│   ├── models/                 Cosmos3, DreamDojo-2B, and GigaWorld-1 adapters & kinematics
+│   ├── eval/                   Video quality, 9 frozen IDMs, Robometer-4B progress, and long-horizon stability
+│   └── applications/           Play ablation, closed-loop Pi0.5 evaluation, and full In-Model RL trainer
+├── scripts/                    Command-line entry points and third-party setup script
+├── tests/                      Protocol, CLI, packaging, documentation, and release hygiene tests
+└── third_party/                Pinned upstream manifest and minimal compatibility patches
 ```
 
 ## Citation
 
-Use the software citation for release 0.1.0. [Citation metadata](CITATION.cff)
+If you find RoboWorld100 useful in your research, please consider citing our work ([CITATION.cff](CITATION.cff)):
 
 ```bibtex
 @software{roboworld100,
@@ -107,6 +204,8 @@ Use the software citation for release 0.1.0. [Citation metadata](CITATION.cff)
 }
 ```
 
-## License
+## License and Acknowledgements
 
-RoboWorld100’s original code is licensed under Apache-2.0. Upstream code, weights, and model assets have their own terms. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+RoboWorld100’s original source code is released under the [Apache-2.0 License](LICENSE). Upstream repositories, bundled MIT RL runtime modules, pretrained weights, and external reconstruction assets remain subject to their respective licenses and redistribution terms—please review [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistributing derived artifacts.
+
+RoboWorld100 builds upon open-source contributions from [NVIDIA Cosmos](https://github.com/NVIDIA/cosmos-framework), [NVIDIA DreamDojo](https://github.com/NVIDIA/DreamDojo), [GigaWorld-1](https://github.com/open-gigaai/giga-world-1), [NVIDIA GR00T-Dreams](https://github.com/NVIDIA/GR00T-Dreams), [RoboMeter](https://github.com/robometer/robometer), [HGGT](https://github.com/lym29/HGGT), and [LeRobot](https://github.com/huggingface/lerobot).
