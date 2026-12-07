@@ -1,7 +1,11 @@
 """Build the frozen-feature regression head with checkpoint-compatible parameter names."""
 
+from roboworld100.third_party import ensure_third_party_import
+
 
 def build_model(**architecture):
+    ensure_third_party_import("groot-dreams", "gr00t")
+
     import torch
     from gr00t.model.action_head.cross_attention_dit import DiT, SelfAttentionTransformer
     from gr00t.model.action_head.flow_matching_action_head_idm import (

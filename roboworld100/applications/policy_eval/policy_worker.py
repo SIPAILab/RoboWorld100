@@ -5,15 +5,15 @@ from multiprocessing.connection import Connection
 
 import numpy as np
 
+from roboworld100.applications.pi05 import load_pi05_api
+
 from .adapter import policy_wrist_views, validate_actions, validate_frame
 from .bridge import observation_hashes
 
 
 class Pi05Policy:
     def __init__(self, checkpoint, device, tokenizer=None):
-        from lerobot.policies import make_pre_post_processors
-        from lerobot.policies.pi05.configuration_pi05 import PI05Config
-        from lerobot.policies.pi05.modeling_pi05 import PI05Policy
+        PI05Config, PI05Policy, make_pre_post_processors = load_pi05_api()
 
         cfg = PI05Config.from_pretrained(checkpoint, local_files_only=True)
         cfg.device = device
@@ -23,7 +23,7 @@ class Pi05Policy:
         if (
             keys != self.keys
             or cfg.chunk_size != 50
-            or cfg.use_relative_actions
+            or bool(getattr(cfg, "use_relative_actions", False))
             or any(
                 getattr(cfg, k, False) for k in ("use_visual_memory", "use_proprioceptive_memory")
             )

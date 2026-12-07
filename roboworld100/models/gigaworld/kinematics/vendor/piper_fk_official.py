@@ -1,7 +1,7 @@
 import math
-from typing_extensions import (
-    Literal,
-)
+
+from typing_extensions import Literal
+
 
 class C_PiperForwardKinematics():
     def __init__(self, dh_is_offset: Literal[0x00, 0x01] = 0x01):
@@ -53,7 +53,7 @@ class C_PiperForwardKinematics():
 
         return Pos
 
-    def __MatMultiply(self, matrix1, matrix2, m, l, n):
+    def __MatMultiply(self, matrix1, matrix2, m, inner_dim, n):
         '''
         Multiply two matrices.
 
@@ -63,7 +63,7 @@ class C_PiperForwardKinematics():
 
         m: number of rows in matrix1.
 
-        l: number of columns in matrix1 (rows in matrix2)
+        inner_dim: number of columns in matrix1 (rows in matrix2)
 
         n: number of columns in matrix2
         '''
@@ -71,8 +71,8 @@ class C_PiperForwardKinematics():
         for i in range(m):
             for j in range(n):
                 tmp = 0.0
-                for k in range(l):
-                    tmp += matrix1[l * i + k] * matrix2[n * k + j]
+                for k in range(inner_dim):
+                    tmp += matrix1[inner_dim * i + k] * matrix2[n * k + j]
                 matrixOut[n * i + j] = tmp
         return matrixOut
     

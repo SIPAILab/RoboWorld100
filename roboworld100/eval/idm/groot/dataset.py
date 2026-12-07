@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from roboworld100.third_party import ensure_third_party_import
+
 VISUAL_TOKENS_PER_IMAGE = 16
 DEFAULT_MAX_SEQUENCE_LENGTH = 112
 
@@ -143,6 +145,8 @@ class DASAdjacentIDMDataset:
     def _build_transform(self):
         # Import lazily so dataset inspection and unit tests do not initialize
         # the SigLIP processor or contact the model hub.
+        ensure_third_party_import("groot-dreams", "gr00t")
+
         from gr00t.data.schema import EmbodimentTag
         from gr00t.model.transforms_idm import GR00TIDMTransform
 

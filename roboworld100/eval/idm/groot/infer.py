@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+from roboworld100.third_party import ensure_third_party_import
+
 from ..contracts import extract_views
 
 
@@ -31,6 +33,8 @@ def compose_endpoint(actions):
 
 class GrootIDM:
     def __init__(self, platform, settings):
+        ensure_third_party_import("groot-dreams", "gr00t")
+
         import torch
         from gr00t.data.schema import EmbodimentTag
         from gr00t.model.idm import IDM

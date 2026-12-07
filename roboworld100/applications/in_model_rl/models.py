@@ -6,6 +6,7 @@ import torch
 from omegaconf import OmegaConf
 
 from roboworld100.applications.in_model_rl.rpl.spaces import ObservationSpec, VectorSpec
+from roboworld100.applications.pi05 import load_pi05_api
 
 from .trainer import LatentNoisePolicy
 
@@ -138,16 +139,18 @@ class Dino:
 
 class WristPi05:
     def __init__(self, cfg, device):
-        from lerobot.policies import make_pre_post_processors
-        from lerobot.policies.pi05.configuration_pi05 import PI05Config
-        from lerobot.policies.pi05.modeling_pi05 import PI05Policy
+        PI05Config, PI05Policy, make_pre_post_processors = load_pi05_api()
 
         checkpoint = Path(cfg.dsrl.pi05_checkpoint)
         config = PI05Config.from_pretrained(checkpoint)
         keys = [k for k in config.input_features if k.startswith("observation.images.")]
         if keys != ["observation.images.left_wrist", "observation.images.right_wrist"]:
             raise ValueError(f"checkpoint camera order mismatch: {keys}")
-        if config.chunk_size != 50 or config.max_action_dim != 32 or config.use_relative_actions:
+        if (
+            config.chunk_size != 50
+            or config.max_action_dim != 32
+            or bool(getattr(config, "use_relative_actions", False))
+        ):
             raise ValueError("incompatible Tianji checkpoint")
         config.device = str(device)
         config.dtype = "float32"

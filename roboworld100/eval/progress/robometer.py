@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from roboworld100.third_party import ensure_third_party_import
+
 from .curve_metrics import endpoint_indices, prefix_indices, segmented_score
 
 
@@ -30,6 +32,8 @@ def extract_prefix_outputs(output, length, discrete=True):
 
 class Robometer:
     def __init__(self, checkpoint, device="cuda"):
+        ensure_third_party_import("robometer", "robometer")
+
         import torch
         from robometer.utils.save import load_model_from_hf
         from robometer.utils.setup_utils import setup_batch_collator

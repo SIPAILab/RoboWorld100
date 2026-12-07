@@ -2,6 +2,8 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -237,3 +239,53 @@ def test_policy_cli(model_tmpdir):
     assert json.loads((out / "success_rates.json").read_text())["equal_task_mean"]["play"][
         "abs_gap"
     ] == pytest.approx(15)
+
+
+@pytest.mark.parametrize("factory_module", ["lerobot.policies.factory", "lerobot.policies"])
+@pytest.mark.parametrize("relative_actions", [None, False, True], ids=["absent", "absolute", "relative"])
+def test_pi05_policy_compatibility(monkeypatch, factory_module, relative_actions):
+    import torch
+
+    from roboworld100.applications.in_model_rl.models import WristPi05
+    from roboworld100.applications.policy_eval.policy_worker import Pi05Policy
+
+    config = SimpleNamespace(
+        chunk_size=50, max_action_dim=32,
+        input_features=["observation.images.left_wrist", "observation.images.right_wrist"],
+    )
+    if relative_actions is not None:
+        config.use_relative_actions = relative_actions
+    config_loader = Mock()
+    config_loader.from_pretrained.return_value = config
+    policy_loader = Mock()
+    policy_loader.from_pretrained.return_value = torch.nn.Identity()
+    processors = Mock(return_value=(object(), object()))
+
+    policies = ModuleType("lerobot.policies")
+    policies.__path__ = []
+    monkeypatch.setitem(sys.modules, policies.__name__, policies)
+    factory = ModuleType("lerobot.policies.factory")
+    monkeypatch.setitem(sys.modules, factory.__name__, factory)
+    setattr(sys.modules[factory_module], "make_pre_post_processors", processors)
+    for name, symbol, value in (
+        ("configuration_pi05", "PI05Config", config_loader),
+        ("modeling_pi05", "PI05Policy", policy_loader),
+    ):
+        module = ModuleType("lerobot.policies.pi05." + name)
+        setattr(module, symbol, value)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    recipe = SimpleNamespace(
+        dsrl=SimpleNamespace(pi05_checkpoint="checkpoint"),
+        tianji=SimpleNamespace(paths=SimpleNamespace(tokenizer="tokenizer")),
+    )
+    for constructor, arg in ((WristPi05, recipe), (Pi05Policy, "checkpoint")):
+        if relative_actions:
+            with pytest.raises(ValueError, match="(?i)incompatible"):
+                constructor(arg, "cpu")
+            policy_loader.from_pretrained.assert_not_called()
+        else:
+            wrapper = constructor(arg, "cpu")
+            assert (wrapper.pre, wrapper.post) == processors.return_value
+            processors.assert_called_once()
+            processors.reset_mock()

@@ -2,10 +2,11 @@
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".git", "__pycache__"}
+LOCAL_BUILD_DIRS = {".pytest_cache", ".ruff_cache", "build", "dist"}
 LIMIT_BYTES = 5_000_000
 FORBIDDEN_SUFFIXES = {".pt", ".pth", ".ckpt", ".safetensors", ".mp4", ".npz", ".parquet", ".whl"}
 
@@ -58,17 +59,32 @@ def test_absolute_path_boundaries():
         assert _matches(rule, pattern, Path(os.fsdecode(absolute[1:])), b"")
 
 
-def test_release_tree():
+def _is_build_dir(name):
+    return name in LOCAL_BUILD_DIRS or name.endswith(".egg-info")
+
+
+def _release_violations(root):
     violations = []
-    for directory, dirs, files in os.walk(ROOT, onerror=_raise_walk_error):
-        dirs[:] = sorted(set(dirs) - SKIP_DIRS)
+    if (root / ".git").exists():
+        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+        for entry in tracked.split(b"\0"):
+            relative = Path(os.fsdecode(entry))
+            if any(_is_build_dir(part) for part in relative.parts[:-1]):
+                violations.append(f"{relative}: tracked local build artifact")
+
+    for directory, dirs, files in os.walk(root, onerror=_raise_walk_error):
+        dirs[:] = sorted(
+            name for name in dirs
+            if name not in {".git", "__pycache__"}
+            and (not _is_build_dir(name) or Path(directory, name).is_symlink())
+        )
         for name in [*dirs, *sorted(files)]:
             path = Path(directory, name)
-            relative = path.relative_to(ROOT)
+            relative = path.relative_to(root)
             contents = b""
             if path.is_symlink():
                 contents = os.fsencode(os.readlink(path))
-                if not path.resolve().is_relative_to(ROOT) or not path.exists():
+                if not path.resolve().is_relative_to(root) or not path.exists():
                     violations.append(f"{relative}: unresolved or external symlink")
             elif path.is_file():
                 if path.stat().st_size > LIMIT_BYTES:
@@ -80,8 +96,33 @@ def test_release_tree():
             for rule, pattern in RULES.items():
                 if _matches(rule, pattern, relative, contents):
                     violations.append(f"{relative}: {rule}")
+    return violations
+
+
+def test_release_tree():
+    violations = _release_violations(ROOT)
     assert not violations, "\n" + "\n".join(violations)
 
 
 def _raise_walk_error(error: OSError) -> None:
     raise error
+
+
+def test_local_artifacts_and_untracked_release_files(tmp_path):
+    body = b"/".join((b"roboworld100", b"data", b"__init__.py"))
+    for name in ("pkg.egg-info", ".pytest_cache", ".ruff_cache", "build", "dist"):
+        folder = tmp_path / "nested" / name
+        folder.mkdir(parents=True)
+        (folder / "SOURCES.txt").write_bytes(body)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    assert _release_violations(tmp_path) == []
+
+    (tmp_path / "untracked.txt").write_bytes(body)
+    assert _release_violations(tmp_path) == ["untracked.txt: internal absolute path"]
+    (tmp_path / "untracked.txt").unlink()
+    subprocess.run(["git", "add", "-f", "nested"], cwd=tmp_path, check=True)
+    expected = {
+        f"{path.relative_to(tmp_path)}: tracked local build artifact"
+        for path in (tmp_path / "nested").rglob("SOURCES.txt")
+    }
+    assert set(_release_violations(tmp_path)) == expected

@@ -9,18 +9,21 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 
 import numpy as np
 import yaml
 
+from roboworld100.catalog import get_repo_root
 from roboworld100.data.adapters import get_adapter
 from roboworld100.data.contracts import MODEL_SIZE
 
 ROOT = Path(__file__).resolve().parents[2]
-RESOURCE_ROOT = (
-    ROOT if (ROOT / "configs/models").is_dir() else Path(sys.prefix) / "share/roboworld100"
-)
+try:
+    RESOURCE_ROOT = get_repo_root()
+except (PackageNotFoundError, FileNotFoundError):
+    RESOURCE_ROOT = Path(sys.prefix) / "share/roboworld100"
 GIGA_NAMES = dict(
     aloha="ALOHA",
     tianji="Tianji",

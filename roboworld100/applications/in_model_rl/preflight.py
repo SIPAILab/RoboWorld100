@@ -4,6 +4,8 @@ import hashlib
 import importlib
 from pathlib import Path
 
+from roboworld100.applications.pi05 import load_pi05_api
+
 from .calibration import load_calibration
 from .resets import ResetProvider
 
@@ -60,9 +62,9 @@ def check_imports():
         "roboworld100.applications.in_model_rl.train",
         "roboworld100.applications.in_model_rl.rpl.algorithms.sac",
         "robometer.evals.eval_utils",
-        "lerobot.policies.pi05.modeling_pi05",
     ):
         importlib.import_module(name)
+    load_pi05_api()
     return {"runtime_imports": "ok"}
 
 

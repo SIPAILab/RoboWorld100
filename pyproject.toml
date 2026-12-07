@@ -34,8 +34,16 @@ namespaces = false
 "share/roboworld100/configs/applications" = ["configs/applications/*.yaml"]
 "share/roboworld100/configs/eval" = ["configs/eval/*.yaml", "configs/eval/*.json"]
 "share/roboworld100/configs/models" = ["configs/models/*.yaml"]
+"share/roboworld100/configs/platforms" = ["configs/platforms/*.yaml"]
 "share/roboworld100/catalog" = ["catalog/*.json", "catalog/*.csv", "catalog/*.yaml"]
 "share/roboworld100/catalog/splits" = ["catalog/splits/README.md"]
+
+"share/roboworld100/third_party" = ["third_party/manifest.json"]
+"share/roboworld100/third_party/patches/cosmos3" = ["third_party/patches/cosmos3/*.patch", "third_party/patches/cosmos3/README.md"]
+"share/roboworld100/third_party/patches/dreamdojo" = ["third_party/patches/dreamdojo/apply_patch.py", "third_party/patches/dreamdojo/README.md"]
+"share/roboworld100/third_party/patches/gigaworld" = ["third_party/patches/gigaworld/*.patch", "third_party/patches/gigaworld/README.md"]
+"share/roboworld100/third_party/patches/groot_dreams" = ["third_party/patches/groot_dreams/*.patch", "third_party/patches/groot_dreams/README.md"]
+"share/roboworld100/third_party/patches/hggt" = ["third_party/patches/hggt/*.patch", "third_party/patches/hggt/README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

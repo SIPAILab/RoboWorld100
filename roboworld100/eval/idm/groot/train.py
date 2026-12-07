@@ -3,8 +3,12 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+from roboworld100.third_party import ensure_third_party_import
+
 
 def train(platform, data_root, output_dir, *, steps=10000, seed=42):
+    ensure_third_party_import("groot-dreams", "gr00t")
+
     from gr00t.experiment.trainer import DualBrainTrainer
     from gr00t.model.transforms_idm import DefaultDataCollatorGR00TIDM
     from hydra.utils import instantiate

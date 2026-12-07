@@ -148,3 +148,24 @@ def test_release_metadata():
         "RoboWorld100: Learning and evaluating action-conditioned robot world models "
         "from diverse human play"
     )
+
+
+def test_wheel_resource_destinations():
+    with (ROOT / "pyproject.toml").open("rb") as stream:
+        data_files = tomllib.load(stream)["tool"]["setuptools"]["data-files"]
+    installed = {
+        (source, Path(destination) / source.name)
+        for destination, patterns in data_files.items()
+        for pattern in patterns
+        for source in ROOT.glob(pattern)
+    }
+    platforms = list((ROOT / "configs/platforms").glob("*.yaml"))
+    assert len(platforms) == 9
+    patches = (ROOT / "third_party/patches").rglob("*")
+    resources = [
+        *platforms,
+        ROOT / "third_party/manifest.json",
+        *(p for p in patches if p.is_file() and "__pycache__" not in p.parts),
+    ]
+    for source in resources:
+        assert (source, Path("share/roboworld100") / source.relative_to(ROOT)) in installed

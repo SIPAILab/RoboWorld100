@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from roboworld100.third_party import ensure_third_party_import
+
 from ..contracts import e0_layout, extract_views
 from .model import build_model
 
@@ -41,6 +43,8 @@ def normalization(platform, contract):
 
 class FeatureEncoder:
     def __init__(self, platform, settings):
+        ensure_third_party_import("groot-dreams", "gr00t")
+
         import torch
         from gr00t.model.action_head.siglip import SiglipModel
         from transformers import AutoProcessor

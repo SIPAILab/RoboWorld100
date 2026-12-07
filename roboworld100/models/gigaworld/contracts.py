@@ -7,6 +7,8 @@ import math
 import random
 from functools import lru_cache
 
+from ..base import UnsupportedPlatformError
+
 
 class DenseWindowIndex:
     def __init__(self, lengths, transitions=32):
@@ -59,9 +61,6 @@ def epoch_sample(count, step, rank, world, seed=20260920):
 def examples_seen(count, step, world):
     epoch, batch = divmod(step, steps_per_epoch(count, world))
     return epoch * count + min(batch * world, count)
-
-
-from ..base import UnsupportedPlatformError
 
 
 def validate_manifest(data, platform=None):

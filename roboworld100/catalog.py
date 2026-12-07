@@ -71,9 +71,15 @@ def get_repo_root() -> Path:
         return root
 
     dist = distribution("roboworld100")
+    # pip --target moves share/ next to the package after writing RECORD.
+    target_share = Path(dist.locate_file("share/roboworld100")).resolve()
+    if (target_share / "catalog/task_catalog.json").is_file():
+        return target_share
     for record in dist.files or ():
         if record.parts[-4:] == ("share", "roboworld100", "catalog", "task_catalog.json"):
-            return Path(dist.locate_file(record)).resolve().parents[1]
+            catalog = Path(dist.locate_file(record)).resolve()
+            if catalog.is_file():
+                return catalog.parents[1]
     raise FileNotFoundError("Cannot locate the RoboWorld100 catalog in the installation")
 
 

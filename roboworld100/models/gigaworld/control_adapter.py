@@ -9,8 +9,6 @@ import numpy as np
 
 from .cache import atomic_json
 from .data import actions
-
-FROZEN = Path(__file__).resolve().parent / "kinematics"
 from .kinematics import astribot_codec, flexiv_control, legacy_codec
 from .kinematics.controls import (
     CandidateControl,
@@ -21,6 +19,7 @@ from .kinematics.controls import (
 from .kinematics.flexiv_relative_action import absolute_to_relative_action
 from .kinematics.tianji_adapter import control_frame, to_eepose
 
+FROZEN = Path(__file__).resolve().parent / "kinematics"
 VERSIONS = dict(
     ALOHA="aloha_arx_candidate_custom_control_v2",
     Finger="finger_optical_ds_custom_control_v2",
