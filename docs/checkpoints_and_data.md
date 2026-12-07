@@ -1,6 +1,6 @@
 # Checkpoints and data
 
-The repository contains code, catalog entries, recipes, and published results. The public links for the benchmark trajectories and release checkpoints will appear on the [release landing page](../README.md). Use the root variables from [.env.example](../.env.example) to keep local data, weights, outputs, and upstream sources separate.
+The repository contains code, catalog entries, recipes, and published results. The public link for the benchmark trajectories will appear on the [release landing page](../README.md). Trained RoboWorld100 world-model, IDM, and task policy weights are not publicly redistributed at this time; train them locally with the provided recipes or point the environment variables below to your local checkpoints. Use the root variables from [.env.example](../.env.example) to keep local data, weights, outputs, and upstream sources separate.
 
 ## Local layout
 
@@ -34,9 +34,9 @@ The checkpoint tree is a local convention. Point `--checkpoint` or the relevant 
 | Artifact | Availability | Consumer and required contents |
 | --- | --- | --- |
 | 104-setting human-play dataset | Benchmark HuggingFace upload pending | Native or prepared episodes, source IDs, split assignments and training statistics. [Split contract](../catalog/splits/README.md) |
-| Nine frozen platform IDMs | Release HuggingFace links pending | Seven SigLIP2 platform heads and two GR00T-Dreams models. Set the nine `RW100_*_IDM` paths and `RW100_SIGLIP2_ENCODER`. Finger and Gripper also require their statistics and Ego requires its detector. [Paths and SHA-256 digests](../configs/eval/idm.yaml) |
-| Adapted world-model checkpoints | Release HuggingFace links pending | Cosmos Nano, Cosmos Edge and DreamDojo-2B for all supported platforms, GigaWorld-1 for non-Ego. Keep base assets and training normalizers with the native checkpoint. [Backbone requirements](../configs/models/README.md) |
-| $\pi_{0.5}$ base and task policies | Upstream base available, benchmark policy links pending | Closed-loop runs need the task policy and its processors with both Tianji wrist inputs. Pass the local snapshot via `--policy-ckpt`. [Base model card](https://huggingface.co/lerobot/pi05_base) |
+| Nine frozen platform IDMs | Train locally (not publicly distributed) | Seven SigLIP2 platform heads and two GR00T-Dreams models. Set the nine `RW100_*_IDM` paths and `RW100_SIGLIP2_ENCODER`. Finger and Gripper also require their statistics and Ego requires its detector. [Paths and SHA-256 digests](../configs/eval/idm.yaml) |
+| Adapted world-model checkpoints | Train locally (not publicly distributed) | Cosmos Nano, Cosmos Edge and DreamDojo-2B for all supported platforms, GigaWorld-1 for non-Ego. Keep base assets and training normalizers with the native checkpoint. [Backbone requirements](../configs/models/README.md) |
+| $\pi_{0.5}$ base and task policies | Upstream base available; fine-tune locally | Closed-loop runs need the task policy and its processors with both Tianji wrist inputs. Pass the local snapshot via `--policy-ckpt`. [Base model card](https://huggingface.co/lerobot/pi05_base) |
 | Robometer-4B | External frozen checkpoint | Point `RW100_ROBOMETER_CHECKPOINT` to the snapshot at revision `beef63bc914c5c189329d49c6d712d96d632aa34`. Use the pinned Robometer source for inference. [Pinned Robometer-4B weights](https://huggingface.co/robometer/Robometer-4B/tree/beef63bc914c5c189329d49c6d712d96d632aa34) · [Evaluator config](../configs/eval/robometer.yaml) |
 | WiLoR detector, HGGT, MANO | External Ego prerequisites | RoboWorld100 does not redistribute these weights. Download WiLoR `detector.pt` (CC BY-NC-ND 4.0), the HGGT checkpoint, and the research-only MANO model directly from their upstream sources and place them at the paths above. Only the WiLoR detector requires the optional `ultralytics` runtime (AGPL-3.0 or commercial license). [WiLoR checkpoint](https://huggingface.co/spaces/rolpotamias/WiLoR/resolve/main/pretrained_models/detector.pt) · [HGGT weights](https://huggingface.co/catmint123/HGGT) · [MANO](https://mano.is.tue.mpg.de/) · [Third-party terms](../THIRD_PARTY_NOTICES.md) |
 

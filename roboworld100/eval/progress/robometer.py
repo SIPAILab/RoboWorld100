@@ -13,6 +13,8 @@ def extract_prefix_outputs(output, length, discrete=True):
 
     logits = output.progress_logits["A"][0].detach().cpu().float()
     if discrete:
+        if length == 1 and logits.ndim == 1:
+            logits = logits.unsqueeze(0)
         if logits.ndim != 2 or logits.shape[1] < 2:
             raise ValueError("Expected frame by progress-bin logits")
         centers = torch.linspace(0, 1, logits.shape[-1], dtype=torch.float32)

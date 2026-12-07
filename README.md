@@ -8,7 +8,6 @@
   <a href="https://roboworld100.github.io/"><img src="https://img.shields.io/badge/Project_Page-roboworld100.github.io-0F766E?style=flat-square&logo=googlechrome&logoColor=white" alt="Project Page" /></a>
   <img src="https://img.shields.io/badge/Paper-Coming_Soon-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="Paper" />
   <img src="https://img.shields.io/badge/Dataset-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Dataset" />
-  <img src="https://img.shields.io/badge/Checkpoints-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Checkpoints" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="License" /></a>
   <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
 </p>
@@ -57,7 +56,7 @@
 - [x] **Codebase & Benchmark Release (`v0.1.0`)**: Released the full RoboWorld100 software suite—9-platform data preparation, Ego 6-camera hand reconstruction, 4 world-model adapters with pinned upstream patches, 3-axis & long-horizon evaluation, matched-budget play ablation, closed-loop $\pi_{0.5}$ policy evaluation, and the full In-Model RL (Reference-KL SAC + DSRL) trainer.
 - [x] **Project Page**: Interactive 104-setting task explorer and video rollouts are live at [roboworld100.github.io](https://roboworld100.github.io/).
 - [ ] **Paper / arXiv**: Link pending public posting.
-- [ ] **HuggingFace Dataset & Checkpoints**: 104-setting human-play trajectories (~13,000 episodes), adapted world-model weights, and 9 frozen platform IDMs are pending upload ([Checkpoint and data guide](docs/checkpoints_and_data.md)).
+- [ ] **HuggingFace Dataset**: 104-setting human-play trajectories (~13,000 episodes) are pending upload ([Data and external assets guide](docs/checkpoints_and_data.md)).
 
 ## Overview
 
@@ -94,7 +93,7 @@ Categories are equally weighted; motion excludes Ego and uses an independent IDM
 | [Evaluation Protocol](docs/evaluation_protocol.md) | Paired rollout integrity, video metrics, 9 frozen IDMs, Robometer-4B progress scoring, and 3-stage stability bootstrap |
 | [Policy and RL](docs/policy_and_rl.md) | Matched-budget play ablation, closed-loop $\pi_{0.5}$ simulator evaluation, and Table 20/21 In-Model RL specifications |
 | [In-Model RL Trainer Guide](roboworld100/applications/in_model_rl/README.md) | Reset preparation, motion calibration, RoboMeter HTTP server, world-model worker contract, `torchrun` training & resume |
-| [Checkpoints and Data](docs/checkpoints_and_data.md) | Artifact manifest, SHA-256 verification commands, external Ego asset sources, and RL checkpoint identities |
+| [Data and External Assets](docs/checkpoints_and_data.md) | Local directory layout, external prerequisites (Robometer-4B, Ego assets, base models), SHA-256 verification, and RL asset identities |
 
 ## Installation and Third-Party Setup
 
@@ -122,7 +121,7 @@ Install optional dependency groups matching the workflows you run:
 
 ## Quickstart
 
-All commands below run cleanly with `--dry-run` from a fresh checkout (after sourcing `.env.example`) to print resolved configurations and launch plans before data or checkpoints are downloaded. For asset-backed runs, see the linked guides.
+All commands below run cleanly with `--dry-run` from a fresh checkout (after sourcing `.env.example`) to print resolved configurations and launch plans before data or local weights are prepared. For asset-backed runs, see the linked guides.
 
 ### 1. Prepare Data and Reconstruct Ego Hands
 
@@ -175,7 +174,7 @@ RoboWorld100/
 ├── assets/                     Overview, pipeline, and wordmark figures
 ├── catalog/                    104-setting task catalog, 9 platform specs, splits, benchmark results
 ├── configs/                    Platform, model, evaluation, and application YAML recipes
-├── docs/                       Dataset, training, evaluation, policy/RL, and checkpoint guides
+├── docs/                       Dataset, training, evaluation, policy/RL, and asset guides
 ├── LICENSES/                   MIT notices for bundled in-model RL runtime components
 ├── roboworld100/
 │   ├── catalog.py              Catalog access, validation, and installed-resource resolution

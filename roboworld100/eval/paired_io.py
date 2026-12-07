@@ -217,6 +217,8 @@ def load_manifest(input_dir, models=(), platform=None):
             if key in seen:
                 raise ValueError(f"Duplicate rollout {key}")
             seen.add(key)
+            if not row.get("raw_npz"):
+                raise ValueError("Pair manifest row is missing required 'raw_npz' archive path")
             archive = Path(row["raw_npz"])
             row["raw_npz"] = str(archive if archive.is_absolute() else path.parent / archive)
             if "stored_shape" not in row and row.get("source_episode_path"):

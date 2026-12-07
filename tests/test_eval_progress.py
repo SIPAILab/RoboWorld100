@@ -47,3 +47,30 @@ def test_raw_logits_summing_to_one_get_softmax_and_last_endpoint():
     assert p == pytest.approx(np.e / (1 + np.e)) and s == 0.5
     output.progress_logits["A"] = torch.tensor([[0.125, 0.625]])
     assert extract_prefix_outputs(output, 2, discrete=False) == (0.625, 0.5)
+
+
+def test_discrete_singleton_prefix_logits_and_bf16():
+    import torch
+
+    bins = torch.linspace(-2.0, 2.0, 10, dtype=torch.bfloat16)
+    one_frame = SimpleNamespace(
+        progress_logits={"A": bins.unsqueeze(0)},
+        success_logits={"A": torch.tensor([[1.0]], dtype=torch.bfloat16)},
+    )
+    progress, success = extract_prefix_outputs(one_frame, 1, discrete=True)
+    expected = float(
+        (torch.softmax(bins.float(), dim=-1) * torch.linspace(0, 1, 10)).sum()
+    )
+    assert progress == pytest.approx(expected, rel=1e-5)
+    assert success == pytest.approx(float(torch.sigmoid(torch.tensor(1.0, dtype=torch.bfloat16)).float()), rel=1e-5)
+
+    three_frame = SimpleNamespace(
+        progress_logits={"A": bins.view(1, 1, 10).repeat(1, 3, 1)},
+        success_logits={"A": torch.tensor([[0.0, 0.5, 1.0]], dtype=torch.bfloat16)},
+    )
+    p3, s3 = extract_prefix_outputs(three_frame, 3, discrete=True)
+    assert p3 == pytest.approx(expected, rel=1e-5)
+    assert s3 == pytest.approx(float(torch.sigmoid(torch.tensor(1.0, dtype=torch.bfloat16)).float()), rel=1e-5)
+
+    with pytest.raises(ValueError, match="progress-bin logits"):
+        extract_prefix_outputs(one_frame, 2, discrete=True)
