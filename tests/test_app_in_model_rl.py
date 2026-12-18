@@ -47,6 +47,8 @@ def test_recursive_joint_projection_and_correction():
     full = np.zeros((2, 16))
     full[:, [7, 15]] = [[120, -90], [-40, 100]]
     full[:, 0] = [10, 10]
+    live = r.project_action_chunk(full, np.zeros(16), -2, 2, 1, project_grippers=True)
+    np.testing.assert_array_equal(live[:, [7, 15]], [[1, -1], [0, 0]])
     result = r.project_action_chunk(full, np.zeros(16), -2, 2, 1)
     np.testing.assert_array_equal(result[:, [7, 15]], full[:, [7, 15]])
     assert r.projection_correction_cost(full, result, 1) == (81 + 64) / (2 * 14)

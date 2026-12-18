@@ -9,12 +9,12 @@ import torch
 from omegaconf import OmegaConf
 
 from roboworld100.applications.in_model_rl.config import checkpoint_contract
-from roboworld100.applications.in_model_rl.mlp_checkpoint import (
+from roboworld100.applications.in_model_rl.models import WristPi05, build_sac
+from roboworld100.applications.in_model_rl.rpl.checkpoint import (
     learner_state_dict,
     restore_learner_state,
 )
-from roboworld100.applications.in_model_rl.models import WristPi05, build_sac
-from roboworld100.applications.in_model_rl.regularized_sac import gaussian_reference_kl_parts
+from roboworld100.applications.in_model_rl.rpl.sac import gaussian_reference_kl_parts
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def config(model_tmpdir):
 
 
 def test_schedule_boundaries_and_final_budget():
-    from roboworld100.applications.in_model_rl.schedule import (
+    from roboworld100.applications.in_model_rl.train import (
         crossed,
         expected_updates,
         rank_episodes,
@@ -90,7 +90,7 @@ def test_schedule_boundaries_and_final_budget():
 
 
 def test_detector_strict_and_resume():
-    from roboworld100.applications.in_model_rl.detector import ConsecutiveDetector
+    from roboworld100.applications.in_model_rl.environment import ConsecutiveDetector
 
     d = ConsecutiveDetector()
     for raw in (5, 10, 15, 20):
@@ -113,8 +113,7 @@ def test_detector_strict_and_resume():
 
 
 def test_motion_sum_history_projection(config):
-    from roboworld100.applications.in_model_rl.control import ActionControl
-    from roboworld100.applications.in_model_rl.smoothness import Smoothness
+    from roboworld100.applications.in_model_rl.control import ActionControl, Smoothness
 
     s = Smoothness(np.ones(14), np.ones(14), 0.1, 0.2, formula="sum_squared_excess_v2")
     q = np.repeat((np.arange(1, 6) * 0.2)[:, None], 16, axis=1)
@@ -187,8 +186,83 @@ def test_reset_hash_and_alignment(config, model_tmpdir):
         ResetProvider(config).load(0)
 
 
+def test_prepare_exact_reset_from_source(config, model_tmpdir, monkeypatch):
+    import cv2
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from roboworld100.applications.in_model_rl.resets import ResetProvider, prepare, wrist_pair
+
+    source, world = model_tmpdir / "source", model_tmpdir / "world"
+    metadata, data = source / "meta/episodes/chunk-000", source / "data/chunk-000"
+    for directory in (metadata, data, world / "episodes"):
+        directory.mkdir(parents=True)
+    (source / "meta/info.json").write_text('{"total_episodes":100,"fps":10}')
+    row = {}
+    videos = {}
+    for i, camera in enumerate(("left_eye", "right_eye", "left_wrist", "right_wrist")):
+        prefix = f"videos/observation.images.{camera}"
+        row[f"{prefix}/chunk_index"] = row[f"{prefix}/file_index"] = 0
+        row[f"{prefix}/from_timestamp"] = 1.5
+        video = source / prefix / "chunk-000/file-000.mp4"
+        video.parent.mkdir(parents=True)
+        video.touch()
+        videos[str(video)] = i + 1
+    pq.write_table(
+        pa.Table.from_pylist([dict(episode_index=i, **row) for i in range(100)]),
+        metadata / "file-000.parquet",
+    )
+    rows = [
+        dict(episode_index=i, frame_index=0, timestamp=0.0, **{"observation.state": [1.0] * 30})
+        for i in range(100)
+    ]
+    rows.insert(
+        0,
+        dict(
+            episode_index=0, frame_index=1, timestamp=0.1, **{"observation.state": list(range(30))}
+        ),
+    )
+    pq.write_table(pa.Table.from_pylist(rows), data / "file-000.parquet")
+
+    class Capture:
+        def __init__(self, path):
+            self.color = videos[path]
+
+        def set(self, prop, time):
+            assert prop == cv2.CAP_PROP_POS_MSEC and time == 1600
+
+        def read(self):
+            return True, np.full((540, 960, 3), [0, 0, self.color], np.uint8)
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", Capture)
+    for ep in range(100):
+        (world / f"episodes/episode_{ep:06d}.npz").touch()
+    out = Path(config.tianji.paths.reset_dir)
+    for delta in (1_000_001, 1_000_000):
+        np.savez(
+            world / "episodes/episode_000000.npz",
+            video=np.zeros((2, 352, 640, 3), np.uint8),
+            actions=np.zeros((1, 16)),
+            timestamps_ns=[0, 100_000_000 + delta],
+        )
+        if delta > 1_000_000:
+            with pytest.raises(ValueError, match="timestamp mismatch"):
+                prepare(source, world, out, episodes=1, offset=1)
+            assert not out.exists()
+    result = prepare(source, world, out, episodes=1, offset=1)
+    config.assets.reset_manifest_sha256 = result["reset_manifest_sha256"]
+    config.tianji.reset_offset = 1
+    reset = ResetProvider(config).load(0)
+    np.testing.assert_array_equal(reset.state, [*range(7), 28, *range(7, 14), 29])
+    np.testing.assert_array_equal(reset.frame[2, ::320, 0], [1, 2])
+    np.testing.assert_array_equal(wrist_pair(reset.frame)[0, ::320], [[3, 0, 0], [4, 0, 0]])
+
+
 def test_calibration_reads_only_requested_training_episodes(model_tmpdir):
-    from roboworld100.applications.in_model_rl.calibrate import calibrate
+    from roboworld100.applications.in_model_rl.calibration import calibrate
 
     source = model_tmpdir / "demos"
     source.mkdir()
@@ -246,8 +320,10 @@ def test_world_exchange_roundtrip(config, model_tmpdir):
     from concurrent.futures import ThreadPoolExecutor
 
     from roboworld100.applications.in_model_rl.calibration import load_calibration
-    from roboworld100.applications.in_model_rl.exchange import AtomicNpzWorldClient
-    from roboworld100.applications.in_model_rl.world_worker import serve_request
+    from roboworld100.applications.in_model_rl.world_worker import (
+        AtomicNpzWorldClient,
+        serve_request,
+    )
 
     calibration, _ = load_calibration(config)
     client = AtomicNpzWorldClient(model_tmpdir / "ipc", timeout_seconds=3, poll_seconds=0.001)
@@ -290,8 +366,8 @@ def test_world_exchange_roundtrip(config, model_tmpdir):
 
 def test_environment_once_per_chunk_and_real_terminal_state(config, model_tmpdir):
     from roboworld100.applications.in_model_rl.environment import Environment
-    from roboworld100.applications.in_model_rl.exchange import WorldStepResult
-    from roboworld100.applications.in_model_rl.types import InitialObservation
+    from roboworld100.applications.in_model_rl.resets import InitialObservation
+    from roboworld100.applications.in_model_rl.world_worker import WorldStepResult
 
     class Provider:
         def load(self, ep):
@@ -355,6 +431,7 @@ def populate(alg):
         )
         nxt = {k: v + 0.001 for k, v in obs.items()}
         alg.buffer.add(
+            info={"relabeled_reward": 0.6, "success_prob": 0.8, "env_reward": -1.0},
             obs=obs,
             action=np.full(32, 0.01, np.float32),
             reward=-0.4,
@@ -365,11 +442,6 @@ def populate(alg):
             step_in_episode=i % 48,
             timestamp=float(i),
         )
-        alg.buffer.buffer[(alg.buffer._write_pos - 1) % alg.buffer.capacity].info = {
-            "relabeled_reward": 0.6,
-            "success_prob": 0.8,
-            "env_reward": -1.0,
-        }
 
 
 def test_sac_frozen_reference_and_exact_next_update(config):
@@ -406,6 +478,15 @@ def test_sac_frozen_reference_and_exact_next_update(config):
     for name in ("actor", "critic", "critic_target", "reference_actor"):
         for k, v in getattr(a, name).state_dict().items():
             torch.testing.assert_close(v, getattr(b, name).state_dict()[k], atol=0, rtol=0)
+    from roboworld100.applications.in_model_rl.rpl.checkpoint import load_algorithm, save_algorithm
+
+    native = path.parent / "algorithm"
+    save_algorithm(a, native, 25045, 0, {})
+    warm = build_sac(config, torch.device("cpu"))
+    load_algorithm(warm, native)
+    assert not warm.buffer and warm._n_updates == a._n_updates
+    assert next(warm.actor.parameters()) is warm.actor_optimizer.param_groups[0]["params"][0]
+    torch.testing.assert_close(warm.actor.state_dict(), a.actor.state_dict(), atol=0, rtol=0)
     assert a.gamma == pytest.approx(0.99**5, rel=1e-15)
     assert a.reference_fingerprint() == b.reference_fingerprint() == reference
     assert not any(p.requires_grad for p in b.reference_actor.parameters())
@@ -428,13 +509,15 @@ def test_noise_expansion_and_default_architecture(config):
     assert list(config.value_function.mlp.hidden_dims) == [768, 512, 256]
     assert config.online_algorithm.num_critics == 5
     assert config.online_algorithm.batch_size == 128
+    assert config.dsrl.actor_output_init_gain == 0.01
+    assert config.tianji.regularization.initial_actor_std == 0.1
+    assert config.tianji.control.correction_penalty_weight == 0.01
 
 
 def test_table20_matches_runtime(config):
     from roboworld100.applications.in_model_rl import reward
-    from roboworld100.applications.in_model_rl.control import ActionControl
-    from roboworld100.applications.in_model_rl.regularized_sac import gaussian_reference_kl
-    from roboworld100.applications.in_model_rl.smoothness import Smoothness
+    from roboworld100.applications.in_model_rl.control import ActionControl, Smoothness
+    from roboworld100.applications.in_model_rl.rpl.sac import gaussian_reference_kl
 
     control = ActionControl.from_config(config)
     smooth = Smoothness.from_config(config)
@@ -630,30 +713,63 @@ def test_collector_training_and_full_resume(recipe_assets, model_tmpdir, monkeyp
             while not ready.is_file():
                 assert worker.poll() is None and time.monotonic() < deadline
                 time.sleep(0.05)
-            for step in (5, 10):
+            uninterrupted = model_tmpdir / "uninterrupted" / run_dir.name
+            for directory, step, resume in (
+                (run_dir, 5, False),
+                (run_dir, 10, True),
+                (uninterrupted, 10, False),
+            ):
                 # Independent FileStores exercise a new process group on resume.
                 monkeypatch.setattr(
                     train.dist,
                     "init_process_group",
                     functools.partial(
                         init,
-                        init_method=(model_tmpdir / f"store-{step}").as_uri(),
+                        init_method=(model_tmpdir / f"store-{step}-{resume}").as_uri(),
                         rank=0,
                         world_size=1,
                     ),
                 )
-                trainer.train(output_dir=run_dir, device="cpu", target_raw=step, resume=step > 5)
-                status = json.loads((run_dir / "training_status.json").read_text())
+                trainer.train(output_dir=directory, device="cpu", target_raw=step, resume=resume)
+                status = json.loads((directory / "training_status.json").read_text())
                 assert status["raw_steps"] == step
                 assert status["sac_updates"] == status["transitions"] == step // 5
                 assert status["actor_updated"] and status["ranks"][0]["exchange_clean"]
-                latest = run_dir / "checkpoints/latest"
+                latest = directory / "checkpoints/latest"
                 assert json.loads((latest / "COMPLETE").read_text())["raw"] == step
                 assert (
-                    run_dir / "checkpoints/algorithm" / str(step) / "checkpoint_manifest.json"
+                    directory / "checkpoints/algorithm" / str(step) / "checkpoint_manifest.json"
                 ).is_file()
         finally:
             worker.terminate()
+
+    def snapshot(directory, name):
+        return torch.load(
+            directory / f"checkpoints/latest/{name}.pt", map_location="cpu", weights_only=False
+        )
+
+    resumed, direct = snapshot(run_dir, "learner"), snapshot(uninterrupted, "learner")
+    for key in (
+        "actor",
+        "reference_actor",
+        "critic",
+        "critic_target",
+        "actor_optimizer",
+        "critic_optimizer",
+        "ent_coef_optimizer",
+        "log_ent_coef",
+        "torch_random_state",
+        "next_sample_indices",
+    ):
+        torch.testing.assert_close(resumed[key], direct[key], rtol=0, atol=0)
+    for key in ("kl_controller", "episode_tracker", "python_random_state"):
+        assert resumed[key] == direct[key]
+    np.testing.assert_equal(resumed["numpy_random_state"], direct["numpy_random_state"])
+    for key in resumed["replay"].keys() - {"info", "timestamp"}:
+        np.testing.assert_equal(resumed["replay"][key], direct["replay"][key])
+    np.testing.assert_equal(
+        snapshot(run_dir, "rank_0")["environment"], snapshot(uninterrupted, "rank_0")["environment"]
+    )
 
 
 def test_http_prefix_client(monkeypatch, model_tmpdir):

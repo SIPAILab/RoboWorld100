@@ -1,12 +1,18 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 """Public entry points for Tianji latent-noise training and its services."""
 
+import importlib
 from abc import ABC, abstractmethod
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
 import yaml
 
-from .config import ARMS, DEFAULT_RECIPE, TASKS, DSRLConfig, load_recipe
+from roboworld100.applications.pi05 import load_pi05_api
+
+from .config import ARMS, DEFAULT_RECIPE, TASKS, DSRLConfig, file_hash, load_recipe
 
 
 class LatentNoisePolicy(ABC):
@@ -42,7 +48,7 @@ class InModelRLTrainer:
     def describe(self, task=None, simulator_arm=None):
         from omegaconf import OmegaConf
 
-        from .rpl.reproducibility import load_experiment_config
+        from .config import load_experiment_config
 
         cfg = load_experiment_config(self.recipe_path)
         missing = sorted(OmegaConf.missing_keys(cfg))
@@ -100,8 +106,6 @@ class InModelRLTrainer:
         )
 
     def preflight(self, *, imports_only=False):
-        from .preflight import check_imports, validate
-
         if imports_only:
             return check_imports()
         return validate(load_recipe(self.recipe_path))
@@ -110,3 +114,52 @@ class InModelRLTrainer:
         from .world_worker import serve
 
         return serve(load_recipe(self.recipe_path), factory, rank, run_id)
+
+
+def validate(cfg):
+    for directory, key in [
+        (cfg.dsrl.pi05_checkpoint, "pi05_sha256"),
+        (cfg.model.dinov2_model, "dino_sha256"),
+    ]:
+        path = Path(directory) / "model.safetensors"
+        if file_hash(path) != cfg.assets[key]:
+            raise ValueError(f"{key} mismatch")
+    from .control import ActionControl
+    from .resets import ResetProvider
+
+    provider = ResetProvider(cfg)
+
+    control = ActionControl.from_config(cfg)
+    for episode in list(cfg.tianji.train_episodes) + list(cfg.tianji.eval_episodes):
+        reset = provider.load(episode)
+        control.project(np.repeat(reset.state[None], 5, axis=0), reset.state)
+    if not Path(cfg.tianji.paths.tokenizer).is_dir():
+        raise FileNotFoundError("tokenizer directory missing")
+    return dict(resets_checked=len(provider.allowed), asset_hashes_verified=True)
+
+
+def use_robometer_checkout():
+    """Make the manifest checkout importable in the current client process."""
+    import os
+    import sys
+
+    root = os.environ.get("ROBOWORLD100_THIRD_PARTY_ROOT")
+    if root is None:
+        return
+    checkout = (Path(root) / "robometer").resolve()
+    if not (checkout / "robometer").is_dir():
+        raise FileNotFoundError(f"Missing external RoboMeter checkout at {checkout}")
+    if str(checkout) not in sys.path:
+        sys.path.insert(0, str(checkout))
+
+
+def check_imports():
+    use_robometer_checkout()
+    for name in (
+        "roboworld100.applications.in_model_rl.train",
+        "roboworld100.applications.in_model_rl.rpl.sac",
+        "robometer.evals.eval_utils",
+    ):
+        importlib.import_module(name)
+    load_pi05_api()
+    return {"runtime_imports": "ok"}

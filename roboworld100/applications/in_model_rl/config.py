@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Robometer
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 """Portable configuration for the bimanual execute-five interface."""
 
 import hashlib
@@ -66,10 +69,24 @@ class DSRLConfig:
         return config
 
 
-def load_recipe(path=None):
+def load_experiment_config(path: Path, _parents=()):
+    """Load one explicit YAML recipe with an optional relative ``extends``."""
     from omegaconf import OmegaConf
 
-    from .rpl.reproducibility import load_experiment_config
+    path = path.expanduser().resolve()
+    if path in _parents:
+        raise ValueError(f"Configuration inheritance cycle at {path}")
+    child = OmegaConf.load(path)
+    parent_ref = OmegaConf.select(child, "extends", default=None)
+    if parent_ref is None:
+        return child
+    del child["extends"]
+    parent = load_experiment_config(path.parent / str(parent_ref), (*_parents, path))
+    return OmegaConf.merge(parent, child)
+
+
+def load_recipe(path=None):
+    from omegaconf import OmegaConf
 
     path = Path(path or DEFAULT_RECIPE).resolve()
     cfg = load_experiment_config(path)
@@ -81,33 +98,26 @@ def load_recipe(path=None):
         raise ValueError("adapter requires single 32D noise, horizon 50, execute 5")
     if cfg.training.chunk_size is not None or cfg.online_algorithm.train_actor_with_kl_divergence:
         raise ValueError("chunk actor and entropy-replacing KL are unsupported")
-    if (
-        cfg.tianji.world.fps != 10
-        or cfg.env.max_episode_steps <= 0
-        or cfg.env.max_episode_steps % 5
-    ):
-        raise ValueError("10 Hz and an execute-five-aligned horizon are required")
     n = int(cfg.training.num_envs)
-    if n < 1:
-        raise ValueError("num_envs must be positive")
-    for key in ("num_rollouts", "save_interval"):
-        if int(cfg.training[key]) <= 0 or int(cfg.training[key]) % (5 * n):
-            raise ValueError(f"training.{key} must be a positive multiple of 5*num_envs")
-    if cfg.eval.eval_freq <= 0 or cfg.eval.eval_freq % 5:
-        raise ValueError("eval_freq must be a positive multiple of five")
-    if cfg.online_algorithm.learning_starts < 0 or cfg.online_algorithm.learning_starts % 5:
+    if cfg.tianji.world.fps != 10 or n < 1:
+        raise ValueError("expected 10 Hz and at least one collector")
+    for field, value, interval in (
+        ("training.num_rollouts", int(cfg.training.num_rollouts), 5 * n),
+        ("training.save_interval", int(cfg.training.save_interval), 5 * n),
+        ("env.max_episode_steps", cfg.env.max_episode_steps, 5),
+        ("eval.eval_freq", cfg.eval.eval_freq, 5),
+    ):
+        if value <= 0 or value % interval:
+            raise ValueError(f"{field} must be a positive multiple of {interval}")
+    warmup = cfg.online_algorithm.learning_starts
+    if warmup < 0 or warmup % 5:
         raise ValueError("warmup is a nonnegative physical-step count divisible by five")
     train, val = list(cfg.tianji.train_episodes), list(cfg.tianji.eval_episodes)
-    if (
-        not train
-        or not val
-        or len(set(train)) != len(train)
-        or len(set(val)) != len(val)
-        or set(train) & set(val)
-    ):
-        raise ValueError("train/validation IDs must be nonempty, unique and disjoint")
-    if any(type(i) is not int or i < 0 for i in train + val):
+    episodes = train + val
+    if any(type(i) is not int or i < 0 for i in episodes):
         raise ValueError("invalid episode ID")
+    if not train or not val or len(set(episodes)) != len(episodes):
+        raise ValueError("train/validation IDs must be nonempty, unique and disjoint")
     if cfg.eval.eval_num_episodes != len(val):
         raise ValueError("eval count must match IDs")
     if len(cfg.runtime.reward_urls) not in (1, n):
@@ -128,13 +138,19 @@ def load_recipe(path=None):
         (cfg.runtime, "output_root"),
         (cfg.runtime, "exchange_root"),
         (cfg.tianji.control, "artifact"),
+        *((cfg.tianji.paths, key) for key in cfg.tianji.paths),
     ]:
         v = Path(section[key]).expanduser()
         section[key] = str(v if v.is_absolute() else (path.parent / v).resolve())
-    for key, value in cfg.tianji.paths.items():
-        v = Path(value).expanduser()
-        cfg.tianji.paths[key] = str(v if v.is_absolute() else (path.parent / v).resolve())
     return cfg
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def algorithm_metadata(cfg):
@@ -147,7 +163,7 @@ def algorithm_metadata(cfg):
 
     return dict(
         contract_id=cfg.tianji.contract_id,
-        control_sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),
+        control_sha256=file_hash(artifact),
         assets=convert(cfg.assets),
         policy=convert(cfg.policy),
         value_function=convert(cfg.value_function),

@@ -1,7 +1,8 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 """Eight synchronous collectors with additive reference KL and constrained actions."""
 
 import gc
-import hashlib
 import json
 import os
 import random
@@ -15,18 +16,57 @@ import torch
 import torch.distributed as dist
 from omegaconf import OmegaConf
 
-from .config import checkpoint_contract
-from .environment import Environment, OfficialReward, make_provider
-from .metrics import (
+from .config import algorithm_metadata, checkpoint_contract, file_hash, validate_algorithm_metadata
+from .control import evaluation_motion_metrics
+from .environment import ConsecutiveDetector, Environment, OfficialReward
+from .models import Dino, ResidualNoisePolicy, WristPi05, build_sac, policy_batch, seed_all
+from .resets import ResetProvider
+from .reward import compute_step_reward
+from .rpl.checkpoint import (
+    learner_state_dict,
+    load_algorithm,
+    restore_learner_state,
+    save_algorithm,
+)
+from .rpl.logging import (
     EpisodeMetrics,
     buffer_metrics,
     create_logger,
     log_continuity_penalty,
     log_reference_kl,
+    log_round,
+    record_timing,
 )
-from .mlp_checkpoint import learner_state_dict, restore_learner_state
-from .models import Dino, ResidualNoisePolicy, WristPi05, build_sac, policy_batch, seed_all
-from .schedule import crossed, expected_updates, rank_episodes, round_updates
+from .rpl.replay import sample_indices
+from .rpl.sac import fingerprint
+from .trainer import validate
+
+
+def expected_updates(raw, warmup=25000):
+    if raw < 0 or raw % 5 or warmup < 0 or warmup % 5:
+        raise ValueError("invalid physical-step clock")
+    return max(0, (raw - warmup) // 5)
+
+
+def round_updates(before, after, warmup):
+    if after < before:
+        raise ValueError("physical clock moved backwards")
+    return expected_updates(after, warmup) - expected_updates(before, warmup)
+
+
+def crossed(before, after, interval):
+    return before // interval < after // interval
+
+
+def rank_episodes(episodes, rank, world_size):
+    return list(episodes)[rank::world_size]
+
+
+def rank_route(rank):
+    size = int(os.environ.get("WORLD_SIZE", "1"))
+    if not 0 <= rank < size:
+        raise ValueError("invalid rank")
+    return {"rank": rank, "world_size": size}
 
 
 def atomic_json(path, data):
@@ -40,19 +80,10 @@ def atomic_json(path, data):
 def timing_event(root, event, started, **details):
     # Diagnostics are local artifacts, never additions to the W&B allowlist.
     record = dict(event=event, rank=dist.get_rank(), seconds=time.monotonic() - started, **details)
-    from .telemetry import record_timing
 
     record_timing(event, record["seconds"], rank=record["rank"], **details)
     with (root / f"events_rank_{dist.get_rank()}.jsonl").open("a") as handle:
         handle.write(json.dumps(record) + "\n")
-
-
-def fingerprint(module):
-    digest = hashlib.sha256()
-    for k, v in sorted(module.state_dict().items()):
-        digest.update(k.encode())
-        digest.update(v.detach().cpu().float().numpy().tobytes())
-    return digest.hexdigest()
 
 
 def rng_state():
@@ -84,14 +115,11 @@ def gather(value):
     return output
 
 
-def save_checkpoint(
-    cfg, algorithm, actor, env, obs, raw, root, completed_evals, initial_actor, tracker
-):
+def save_checkpoint(cfg, algorithm, env, obs, raw, root, completed_evals, initial_actor, tracker):
     rank = dist.get_rank()
     stage = root / "checkpoints" / f"snapshot_{raw:09d}"
     stage.mkdir(parents=True, exist_ok=True)
     state = rng_state()
-    from .topology import rank_route
 
     torch.save(
         dict(
@@ -121,20 +149,13 @@ def save_checkpoint(
         )
         torch.save(payload, stage / "learner.pt")
         # Native algorithm checkpoint: warm_start/evaluate, never exact resume.
-        from types import SimpleNamespace
-
-        from roboworld100.applications.in_model_rl.rpl.runners.serial_runner import SerialRunner
-
-        runner = SimpleNamespace(
-            save_dir=str(root / "checkpoints/algorithm"),
-            algorithm=algorithm,
-            total_env_steps=raw,
-            total_episodes_completed=len(tracker.tracker.completed_rewards),
-            logger=None,
+        save_algorithm(
+            algorithm,
+            root / "checkpoints/algorithm" / str(raw),
+            raw,
+            len(tracker.completed_rewards),
+            algorithm_metadata(cfg),
         )
-        from .config import algorithm_metadata
-
-        SerialRunner._save_checkpoint(runner, str(raw), metadata=algorithm_metadata(cfg))
     dist.barrier()
     if rank == 0:
         # Re-open every serialized part before publishing/deleting a predecessor.
@@ -153,20 +174,15 @@ def save_checkpoint(
                 assert len(replay["info"]) == replay["size"]
                 preview = random.Random()
                 preview.setstate(verified["python_random_state"])
-                sample = (
-                    preview.sample(range(replay["size"]), algorithm.batch_size)
-                    if replay["size"] >= algorithm.batch_size
-                    else preview.choices(range(replay["size"]), k=algorithm.batch_size)
-                )
+                sample = sample_indices(replay["size"], algorithm.batch_size, preview)
                 assert sample == verified["next_sample_indices"]
             else:
                 assert verified["contract_id"] == cfg.tianji.contract_id and verified["raw"] == raw
-                from .detector import ConsecutiveDetector
 
                 detector = ConsecutiveDetector.from_state(verified["environment"]["detector"])
                 assert detector.last_raw == verified["environment"]["raw"]
             del verified
-        hashes = {p.name: sha256_file(p) for p in sorted(stage.glob("*.pt"))}
+        hashes = {p.name: file_hash(p) for p in sorted(stage.glob("*.pt"))}
         assert len(hashes) == dist.get_world_size() + 1
         atomic_json(
             stage / "COMPLETE", dict(contract_id=cfg.tianji.contract_id, raw=raw, hashes=hashes)
@@ -182,35 +198,28 @@ def save_checkpoint(
     restore_rng(state)
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
 def restore_checkpoint(cfg, algorithm, actor, env, root, tracker):
     rank = dist.get_rank()
     latest = root / "checkpoints/latest"
     manifest = json.loads((latest / "COMPLETE").read_text())
     assert manifest["contract_id"] == cfg.tianji.contract_id
     name = f"rank_{rank}.pt"
-    if sha256_file(latest / name) != manifest["hashes"][name]:
+    if file_hash(latest / name) != manifest["hashes"][name]:
         raise ValueError("rank snapshot hash mismatch")
     local = torch.load(latest / name, map_location="cpu", weights_only=False)
     assert local["contract_id"] == cfg.tianji.contract_id
-    from .topology import rank_route
 
     assert local["placement"] == rank_route(rank)
     initial_actor = None
     if rank == 0:
-        if sha256_file(latest / "learner.pt") != manifest["hashes"]["learner.pt"]:
+        if file_hash(latest / "learner.pt") != manifest["hashes"]["learner.pt"]:
             raise ValueError("learner hash mismatch")
         payload = torch.load(latest / "learner.pt", map_location="cpu", weights_only=False)
         assert payload["wandb_run_id"] == root.name
         assert payload["replay"]["action"].shape == (payload["replay"]["size"], 32)
-        assert restore_learner_state(checkpoint_contract(cfg), algorithm, payload) == local["raw"]
+        restored = restore_learner_state(checkpoint_contract(cfg), algorithm, payload)
+        if restored != local["raw"]:
+            raise ValueError("collector and learner snapshot steps differ")
         initial_actor = payload["initial_actor"]
         tracker.load_state_dict(payload["episode_tracker"])
     broadcast_actor(actor)
@@ -220,8 +229,7 @@ def restore_checkpoint(cfg, algorithm, actor, env, root, tracker):
 
 
 def evaluate(cfg, actor, env, root, raw, wandb_logger, smoke=False, episodes=None):
-    from .video import verify_h264_mp4
-    from .visualization import save_curve_video
+    from .visualization import save_curve_video, verify_h264_mp4
 
     policy = ResidualNoisePolicy(actor) if actor is not None else None
     saved_rng = rng_state()
@@ -280,7 +288,7 @@ def evaluate(cfg, actor, env, root, raw, wandb_logger, smoke=False, episodes=Non
                 video_and_probe_seconds=time.monotonic() - video_started,
                 max_progress=max(v["progress"] for v in curve),
                 final_progress=curve[-1]["progress"],
-                reward=sum(-1 + v["progress"] for v in curve),
+                reward=sum(compute_step_reward(v["progress"], 0.0) for v in curve),
                 curve=curve,
                 video=probe,
             )
@@ -302,7 +310,6 @@ def evaluate(cfg, actor, env, root, raw, wandb_logger, smoke=False, episodes=Non
                 episode_video_seconds=[r["video_and_probe_seconds"] for r in rows],
                 seconds=time.monotonic() - started,
             )
-            from .smoothness import evaluation_motion_metrics
 
             summary.update(evaluation_motion_metrics(rows))
             atomic_json(
@@ -327,6 +334,8 @@ def run(cfg, run_dir, *, device=None, **options):
     if "LOCAL_RANK" not in os.environ:
         raise ValueError("Launch the learner with torchrun, one process per collector")
     local_rank = int(os.environ["LOCAL_RANK"])
+    if local_rank < 0:
+        raise ValueError("invalid local rank")
     if device is None:
         device = torch.device("cuda", local_rank)
     device = torch.device(device)
@@ -338,58 +347,16 @@ def run(cfg, run_dir, *, device=None, **options):
     try:
         if dist.get_world_size() != cfg.training.num_envs:
             raise ValueError("torchrun world size must equal training.num_envs")
-        return _collect(cfg, run_dir, device=device, local_rank=local_rank, **options)
+        return _collect(cfg, run_dir, device=device, **options)
     finally:
         dist.destroy_process_group()
 
 
-def _collect(
-    cfg,
-    run_dir,
-    *,
-    device,
-    local_rank,
-    resume=False,
-    smoke=False,
-    algorithm_checkpoint=None,
-    load_mode=None,
-    target_raw=None,
-    base=False,
-    environment=None,
-    frozen_generator=None,
-    score_prefix=None,
-):
-    from roboworld100.applications.in_model_rl.rpl.runners.serial_runner import SerialRunner
-
-    if resume and (algorithm_checkpoint or load_mode):
-        raise ValueError("full resume and algorithm checkpoint loading are distinct")
-    if algorithm_checkpoint or load_mode:
-        SerialRunner.validate_checkpoint_load(
-            algorithm_checkpoint,
-            load_mode,
-            num_rollouts=0 if load_mode == "evaluate" else cfg.training.num_rollouts,
-        )
-    if base and (resume or algorithm_checkpoint or load_mode or target_raw):
-        raise ValueError(
-            "base evaluates native Pi0.5 noise without a learner checkpoint or training budget"
-        )
-    rank = dist.get_rank()
-    from .topology import policy_identity
-
-    policy_identity(rank, local_rank)
-    root = Path(run_dir).resolve()
-    if not resume and root.exists() and any(root.iterdir()):
-        raise ValueError("fresh run directory must be empty")
-    dist.barrier()
-    root.mkdir(parents=True, exist_ok=True)
-    if rank == 0:
-        OmegaConf.save(cfg, root / "config.local.yaml")
+def _check_collectors(cfg, root, rank, device):
     # One rank validates shared assets, then propagates failures to every peer.
     validation = [None]
     if rank == 0:
         try:
-            from .preflight import validate
-
             validate(cfg)
             for collector in range(dist.get_world_size()):
                 ready = Path(cfg.runtime.exchange_root) / f"cosmos_{collector}" / "ready.json"
@@ -417,6 +384,94 @@ def _collect(
     assert probe.item() == 0
     del probe, gathered
     timing_event(root, "collective_preflight", phase)
+
+
+def _learn_round(algorithm, tracker, items, pre_raw, raw, warmup, update_origin):
+    """Insert in rank order, then apply the updates earned by this collection round."""
+    logger = algorithm.logger
+    for index, item in enumerate(items, start=pre_raw // 5):
+        fields = item.copy()
+        info = fields["info"].copy()
+        info.update(
+            relabeled_reward=info["progress"],
+            success_prob=info["success_probability"],
+            env_reward=info.get("env_reward", -1.0),
+            training_reward=item["reward"],
+            global_insertion_index=index,
+        )
+        fields["info"] = info
+        algorithm.buffer.add(**fields)
+    metrics, regularization_rows = [], []
+    updates = round_updates(pre_raw, raw, warmup)
+    if updates:
+        for _ in range(updates):
+            m = algorithm.train_step(
+                logging_prefix="online/policy", rollout_step=max(pre_raw, warmup)
+            )
+            if not m or not all(np.isfinite(v) for v in m.values() if np.isscalar(v)):
+                raise RuntimeError("nonfinite SAC update")
+            metrics.append(m)
+            regularization_rows.append(
+                dict(update=algorithm._n_updates, **algorithm.last_regularization)
+            )
+            log_reference_kl(logger, algorithm)
+        controller_metrics = algorithm.finish_collection_round(regularization_rows)
+        logger.log(
+            {k: v for k, v in controller_metrics.items() if k.startswith("reference_")},
+            step=algorithm._n_updates,
+            prefix="online/policy",
+        )
+        if controller_metrics["kl_controller_at_upper_bound"]:
+            print(
+                json.dumps(dict(event="kl_budget_warning", raw=raw, **controller_metrics)),
+                flush=True,
+            )
+    assert algorithm._n_updates == update_origin + expected_updates(raw, warmup)
+    log_continuity_penalty(logger, items, raw)
+    for event in tracker.ingest(items, raw):
+        logger.log(buffer_metrics(algorithm.buffer), step=raw, prefix="buffer")
+        logger.log(event, step=raw, prefix="train")
+    return metrics, regularization_rows
+
+
+def _collect(
+    cfg,
+    run_dir,
+    *,
+    device,
+    resume=False,
+    smoke=False,
+    algorithm_checkpoint=None,
+    load_mode=None,
+    target_raw=None,
+    base=False,
+    environment=None,
+    frozen_generator=None,
+    score_prefix=None,
+):
+    if resume and (algorithm_checkpoint or load_mode):
+        raise ValueError("full resume and algorithm checkpoint loading are distinct")
+    if (algorithm_checkpoint is None) != (load_mode is None) or load_mode not in (
+        None,
+        "warm_start",
+        "evaluate",
+    ):
+        raise ValueError("algorithm checkpoint requires an explicit warm_start or evaluate mode")
+    if base and (resume or algorithm_checkpoint or load_mode or target_raw):
+        raise ValueError(
+            "base evaluates native Pi0.5 noise without a learner checkpoint or training budget"
+        )
+    rank = dist.get_rank()
+
+    rank_route(rank)
+    root = Path(run_dir).resolve()
+    if not resume and root.exists() and any(root.iterdir()):
+        raise ValueError("fresh run directory must be empty")
+    dist.barrier()
+    root.mkdir(parents=True, exist_ok=True)
+    if rank == 0:
+        OmegaConf.save(cfg, root / "config.local.yaml")
+    _check_collectors(cfg, root, rank, device)
     seed_all(int(cfg.training.seed))
     phase = time.monotonic()
     decoder = WristPi05(cfg, device) if frozen_generator is None else frozen_generator
@@ -424,7 +479,7 @@ def _collect(
     phase = time.monotonic()
     dino = Dino(cfg, device)
     timing_event(root, "dino_load", phase)
-    provider = make_provider(cfg)
+    provider = ResetProvider(cfg)
     reward = (
         OfficialReward(cfg.runtime.reward_urls[rank % len(cfg.runtime.reward_urls)])
         if score_prefix is None
@@ -457,11 +512,10 @@ def _collect(
     update_origin = 0
     if algorithm_checkpoint:
         manifest = json.loads((algorithm_checkpoint / "checkpoint_manifest.json").read_text())
-        from .config import validate_algorithm_metadata
 
         validate_algorithm_metadata(manifest.get("metadata", {}), cfg)
         if rank == 0:
-            SerialRunner.load_checkpoint(algorithm, algorithm_checkpoint, load_mode=load_mode)
+            load_algorithm(algorithm, algorithm_checkpoint)
             update_origin = algorithm._n_updates
         broadcast_actor(actor)
     frozen_versions = [p._version for m in (decoder.policy, dino.model) for p in m.parameters()]
@@ -491,7 +545,9 @@ def _collect(
             )
         restore_rng(state)
     if load_mode == "evaluate":
-        evaluation_step = SerialRunner.checkpoint_evaluation_step(algorithm_checkpoint)
+        evaluation_step = manifest["env_steps"]
+        if type(evaluation_step) is not int or evaluation_step < 0:
+            raise ValueError("invalid checkpoint env_steps")
         evaluate(cfg, actor, eval_env, root, evaluation_step, wandb_logger, smoke)
         if wandb_logger:
             wandb_logger.finish()
@@ -512,9 +568,7 @@ def _collect(
                 "tianji/eval_horizon": 30 if smoke else cfg.env.max_episode_steps,
             }
         )
-    if rank == 0:
         algorithm.learning_starts = warmup
-        algorithm.config.learning_starts = warmup
     collection_started = time.monotonic()
     policy = ResidualNoisePolicy(actor)
     while raw < target:
@@ -538,143 +592,18 @@ def _collect(
         pre_raw = raw
         raw += 5 * dist.get_world_size()
         learn_start = time.monotonic()
-        metrics = []
-        regularization_rows = []
         if rank == 0:
-            for insertion_offset, i in enumerate(items):
-                data = dict(i)
-                audit = data.pop("info")
-                algorithm.buffer.add(**data)
-                algorithm.buffer.buffer[
-                    (algorithm.buffer._write_pos - 1) % algorithm.buffer.capacity
-                ].info = {
-                    **audit,
-                    "relabeled_reward": audit["progress"],
-                    "success_prob": audit["success_probability"],
-                    "env_reward": audit.get("env_reward", -1.0),
-                    "training_reward": i["reward"],
-                    "global_insertion_index": pre_raw // 5 + insertion_offset,
-                }
-            updates = round_updates(pre_raw, raw, warmup)
-            if updates:
-                for _ in range(updates):
-                    m = algorithm.train_step(
-                        logging_prefix="online/policy", rollout_step=max(pre_raw, warmup)
-                    )
-                    if not m or not all(np.isfinite(v) for v in m.values() if np.isscalar(v)):
-                        raise RuntimeError("nonfinite SAC update")
-                    metrics.append(m)
-                    regularization_rows.append(
-                        dict(update=algorithm._n_updates, **algorithm.last_regularization)
-                    )
-                    log_reference_kl(wandb_logger, algorithm)
-                controller_metrics = algorithm.finish_collection_round(regularization_rows)
-                wandb_logger.log(
-                    {k: v for k, v in controller_metrics.items() if k.startswith("reference_")},
-                    step=algorithm._n_updates,
-                    prefix="online/policy",
-                )
-                if controller_metrics["kl_controller_at_upper_bound"]:
-                    print(
-                        json.dumps(dict(event="kl_budget_warning", raw=raw, **controller_metrics)),
-                        flush=True,
-                    )
-            assert algorithm._n_updates == update_origin + expected_updates(raw, warmup)
-            log_continuity_penalty(wandb_logger, items, raw)
-            for event in tracker.ingest(items, raw):
-                wandb_logger.log(buffer_metrics(algorithm.buffer), step=raw, prefix="buffer")
-                wandb_logger.log(event, step=raw, prefix="train")
+            metrics, regularization_rows = _learn_round(
+                algorithm, tracker, items, pre_raw, raw, warmup, update_origin
+            )
         broadcast_actor(actor)
         learn_seconds = time.monotonic() - learn_start
         obs = env.reset() if done or truncated else next_obs
         seconds = time.monotonic() - started
         if rank == 0:
-            timing = {
-                key: float(max(i["info"][key] for i in items))
-                for key in ("pi05_seconds", "cosmos_seconds", "world_seconds", "reward_seconds")
-            }
-            row = dict(
-                raw=raw,
-                transitions=len(algorithm.buffer),
-                updates=algorithm._n_updates,
-                round_seconds=seconds,
-                update_8_seconds=learn_seconds,
-                **timing,
+            log_round(
+                root, raw, algorithm, items, metrics, regularization_rows, seconds, learn_seconds
             )
-            row["regularization"] = regularization_rows
-            row["kl_controller"] = algorithm.controller_state_dict()
-            row["action_control"] = [
-                dict(
-                    rank=r,
-                    **{
-                        k: i["info"][k]
-                        for k in (
-                            "action_correction_cost",
-                            "action_correction_penalty",
-                            "action_corrected_fraction",
-                            "action_max_step_rad",
-                            "task_reward",
-                            "training_reward",
-                            "velocity_cost",
-                            "acceleration_cost",
-                            "velocity_penalty",
-                            "acceleration_penalty",
-                            "smoothness_penalty",
-                        )
-                    },
-                )
-                for r, i in enumerate(items)
-            ]
-            if "velocity_excess_penalty" in items[0]["info"]:
-                for audit, item in zip(row["action_control"], items):
-                    audit.update(
-                        {
-                            k: item["info"][k]
-                            for k in (
-                                "velocity_excess_cost",
-                                "acceleration_excess_cost",
-                                "velocity_excess_penalty",
-                                "acceleration_excess_penalty",
-                                "noise",
-                            )
-                        }
-                    )
-            if "success_bonus" in items[0]["info"]:
-                for audit, item in zip(row["action_control"], items):
-                    audit.update({k: item["info"][k] for k in ("env_reward", "success_bonus")})
-            row["collectors"] = [
-                dict(
-                    rank=r,
-                    **{
-                        k: i["info"][k]
-                        for k in (
-                            "episode_index",
-                            "chunk_index",
-                            "raw_steps",
-                            "pi05_seconds",
-                            "cosmos_seconds",
-                            "world_seconds",
-                            "reward_seconds",
-                            "total_seconds",
-                        )
-                    },
-                )
-                for r, i in enumerate(items)
-            ]
-            row["sac_update_timings"] = [
-                dict(
-                    update=algorithm._n_updates - len(metrics) + j + 1,
-                    **{
-                        k: float(v)
-                        for k, v in m.items()
-                        if k.startswith("time_") or k == "train_step_total_time_s"
-                    },
-                )
-                for j, m in enumerate(metrics)
-            ]
-            with (root / "rounds.jsonl").open("a") as f:
-                f.write(json.dumps(row) + "\n")
-            print(json.dumps({"event": "round", **row}), flush=True)
         if pre_raw < warmup <= raw:
             timing_event(root, "warmup_complete", collection_started, raw=raw, transitions=raw // 5)
         if (
@@ -686,9 +615,7 @@ def _collect(
             completed.append(raw)
         if crossed(pre_raw, raw, cfg.training.save_interval) or raw in completed or raw == target:
             phase = time.monotonic()
-            save_checkpoint(
-                cfg, algorithm, actor, env, obs, raw, root, completed, initial_actor, tracker
-            )
+            save_checkpoint(cfg, algorithm, env, obs, raw, root, completed, initial_actor, tracker)
             timing_event(root, "checkpoint", phase, raw=raw)
     if frozen_versions != [
         p._version for m in (decoder.policy, dino.model) for p in m.parameters()

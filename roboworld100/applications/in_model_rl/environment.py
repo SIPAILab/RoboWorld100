@@ -1,35 +1,82 @@
+# Copyright (c) 2026 Robometer
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
+"""One execute-five collector, including the episode-local success detector."""
+
 import copy
+import math
 import time
+from dataclasses import asdict, dataclass
 
 import numpy as np
 
-from .control import ActionControl
-from .detector import ConsecutiveDetector
-from .exchange import AtomicNpzWorldClient
-from .mosaic import compose_wrist_pair_from_mosaic
-from .smoothness import Smoothness
+from .calibration import load_calibration
+from .control import ActionControl, Smoothness
+from .resets import wrist_pair
+from .reward import ARM_INDICES, compute_step_reward
+from .world_worker import AtomicNpzWorldClient
 
 
-def make_provider(cfg):
-    from .resets import ResetProvider
+@dataclass
+class ConsecutiveDetector:
+    threshold: float = 0.92578125
+    required: int = 2
+    minimum_raw_step: int = 25
+    streak: int = 0
+    last_raw: int = 0
+    last_probability: float = 0.0
+    fired: bool = False
 
-    return ResetProvider(cfg)
+    def __post_init__(self):
+        if not math.isfinite(self.threshold) or not 0 <= self.threshold <= 1:
+            raise ValueError("invalid threshold")
+        if type(self.required) is not int or self.required < 1 or self.minimum_raw_step < 0:
+            raise ValueError("invalid detector window")
+
+    def update(self, probability, raw):
+        probability = float(probability)
+        if not math.isfinite(probability) or not 0 <= probability <= 1:
+            raise ValueError("invalid probability")
+        if type(raw) is not int or raw != self.last_raw + 5:
+            raise ValueError("expected a new execute-five chunk")
+        self.last_raw, self.last_probability = raw, probability
+        self.streak = (
+            self.streak + 1 if raw >= self.minimum_raw_step and probability > self.threshold else 0
+        )
+        detected = self.streak >= self.required
+        self.fired = self.fired or detected
+        return detected
+
+    def state_dict(self):
+        return asdict(self)
+
+    @classmethod
+    def from_state(cls, state):
+        obj = cls(**state)
+        if obj.last_raw < 0 or obj.last_raw % 5 or not 0 <= obj.streak <= obj.last_raw // 5:
+            raise ValueError("invalid detector snapshot")
+        return obj
+
+
+def _last_prediction(outputs, head, key):
+    if outputs.get(head) is None:
+        raise ValueError(f"missing RoboMeter head {head}")
+    values = outputs[head][key][0]
+    try:
+        return float(values[-1]) if isinstance(values, list) and values else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class OfficialReward:
     def __init__(self, url):
-        from .preflight import use_robometer_checkout
+        from .trainer import use_robometer_checkout
 
         use_robometer_checkout()
         self.url = url
 
     def __call__(self, history, task, episode_id):
         from robometer.evals.eval_utils import build_payload, post_batch_npy, raw_dict_to_sample
-
-        from .rpl.utils.robometer_utils import (
-            extract_rewards_from_output,
-            extract_success_probs_from_output,
-        )
 
         sample = raw_dict_to_sample(
             raw_data=dict(
@@ -45,8 +92,9 @@ class OfficialReward:
         )
         files, data = build_payload([sample])
         outputs = post_batch_npy(self.url, files, data, timeout_s=120.0)
-        p = float(extract_rewards_from_output(outputs)[0])
-        s = float(extract_success_probs_from_output(outputs)[0])
+        progress = _last_prediction(outputs, "outputs_progress", "progress_pred")
+        p = float(np.float32(max(0.0, min(1.0, progress))))
+        s = float(np.float32(_last_prediction(outputs, "outputs_success", "success_probs")))
         if not np.isfinite([p, s]).all():
             raise ValueError("nonfinite RoboMeter result")
         return p, s
@@ -75,8 +123,11 @@ class Environment:
             np.random.SeedSequence([int(cfg.training.seed), rank, 0 if mode == "train" else 1])
         )
         self.serial = 0
-        self.control = control if control is not None else ActionControl.from_config(cfg)
-        self.smoothness = Smoothness.from_config(cfg)
+        calibration = load_calibration(cfg)
+        self.control = (
+            control if control is not None else ActionControl.from_config(cfg, calibration)
+        )
+        self.smoothness = Smoothness.from_config(cfg, calibration)
 
     def observation(self):
         return {
@@ -103,7 +154,7 @@ class Environment:
         self.control.project(np.repeat(self.state[None], 5, axis=0), self.state)
         self.frame = initial.frame.copy()
         self.frames = [self.frame.copy()]
-        self.history = [compose_wrist_pair_from_mosaic(self.frame)]
+        self.history = [wrist_pair(self.frame)]
         self.raw = 0
         self.serial += 1
         self.success = False
@@ -149,10 +200,10 @@ class Environment:
             policy_version=policy_version,
         )
         world_seconds = time.monotonic() - world_start
-        assert result.frames.shape == (5, 352, 640, 3)
-        np.testing.assert_array_equal(result.state, actions[-1])
+        if not np.array_equal(result.state, actions[-1]):
+            raise ValueError("world state must match the last executed target")
         self.frames.extend(result.frames)
-        self.history.extend(compose_wrist_pair_from_mosaic(f) for f in result.frames)
+        self.history.extend(wrist_pair(f) for f in result.frames)
         self.frame = result.frames[-1]
         self.state = result.state
         self.previous_velocity = np.array(motion["action_velocity"][-1], dtype=np.float64)
@@ -175,9 +226,12 @@ class Environment:
             else 0.0
         )
         env_reward = -1.0 + success_bonus
-        task_reward = env_reward + progress
-        reward = (
-            task_reward - control_audit["action_correction_penalty"] - motion["smoothness_penalty"]
+        task_reward = compute_step_reward(progress, 0.0, success_bonus=success_bonus)
+        reward = compute_step_reward(
+            progress,
+            -motion["smoothness_penalty"],
+            success_bonus=success_bonus,
+            correction_penalty=control_audit["action_correction_penalty"],
         )
         return (
             self.observation(),
@@ -211,8 +265,7 @@ class Environment:
                 cosmos_seed=seed,
                 noise=np.asarray(noise).tolist(),
                 action_near_rate_limit=(
-                    np.abs(motion["action_velocity"])
-                    / (self.control.max_step[[*range(7), *range(8, 15)]] / 0.1)
+                    np.abs(motion["action_velocity"]) / (self.control.max_step[ARM_INDICES] / 0.1)
                     > 0.9
                 ).tolist(),
                 **control_audit,
@@ -244,12 +297,12 @@ class Environment:
         )
 
     def load_state_dict(self, payload):
-        if payload["contract_id"] != self.cfg.tianji.contract_id:
-            raise ValueError("old environment snapshot")
-        if payload.get("control_identity") != self.control.identity:
-            raise ValueError("changed action control snapshot")
-        if payload.get("smoothness_identity") != self.smoothness.identity:
-            raise ValueError("changed smoothness snapshot")
+        if (
+            payload["contract_id"] != self.cfg.tianji.contract_id
+            or payload.get("control_identity") != self.control.identity
+            or payload.get("smoothness_identity") != self.smoothness.identity
+        ):
+            raise ValueError("incompatible environment or motion contract")
         for key in (
             "episode",
             "serial",

@@ -39,6 +39,6 @@ HGGT loads from an external checkout. The kit also added checkpoint validation t
 
 The Tianji world-model trainer, preparation tools and recipes are adapted from the MIT-licensed In-Model RL distribution, copyright 2026 MarshCurrant. The Pi0.5 residual-noise initialization and SAC integration derive from `robometer-pi05-sac-dsrl` at revision `0042f8ef23b0d34eb29817a80d6c2010076c89ad`. [MIT license](LICENSES/In-Model-RL-MIT.txt) · [Integration upstream](https://github.com/MarshCurrant/robometer-pi05-sac-dsrl)
 
-The selected SAC, replay, MLP, checkpoint and logging code under `roboworld100/applications/in_model_rl/rpl/` derives from RoboMeter Policy Learning revision `d5fd0b3`, copyright 2026 Robometer, under MIT. The W&B logger retains its Meta Platforms copyright notice. [MIT license](LICENSES/RoboMeter-Policy-Learning-MIT.txt)
+The [SAC, replay, MLP, checkpoint and logging modules](roboworld100/applications/in_model_rl/rpl/) and the [RoboMeter response handling](roboworld100/applications/in_model_rl/environment.py) derive from RoboMeter Policy Learning revision `d5fd0b3`, copyright 2026 Robometer, under MIT. The [W&B logger](roboworld100/applications/in_model_rl/rpl/logging.py) retains its Meta Platforms copyright notice. [MIT license](LICENSES/RoboMeter-Policy-Learning-MIT.txt)
 
 OpenPI, RLinf, LIBERO and the upstream RoboMeter runtime are external and are not bundled. The [component manifest](third_party/manifest.json) pins the RoboMeter checkout used by the HTTP client and reward service.

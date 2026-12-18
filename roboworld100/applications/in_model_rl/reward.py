@@ -1,3 +1,5 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 """Table 20 numerical reference. The last axis indexes coordinates.
 
 Commands use [K,16] Tianji order or [K,J] joint-only arrays. In full commands
@@ -9,7 +11,7 @@ import numpy as np
 from .config import LAMBDA_A, LAMBDA_V, DSRLConfig
 
 _DEFAULT = DSRLConfig()
-_JOINTS = [*range(7), *range(8, 15)]
+ARM_INDICES = np.array([*range(7), *range(8, 15)])
 
 
 def _finite(x):
@@ -34,18 +36,38 @@ def _chunk(x):
 
 
 def _joints(a):
-    return a[..., _JOINTS] if a.ndim and a.shape[-1] == 16 else a
+    return a[..., ARM_INDICES] if a.ndim and a.shape[-1] == 16 else a
 
 
 def _vector(x, width):
     return np.broadcast_to(_joints(_finite(x)), (width,))
 
 
+def gaussian_kl_terms(mean, log_std, ref_mean, ref_log_std, *, exp):
+    """Diagonal KL terms per state for NumPy and differentiable Torch inputs."""
+    shift = 0.5 * (mean - ref_mean) ** 2 * exp(-2 * ref_log_std)
+    variance = ref_log_std - log_std + 0.5 * (exp(2 * (log_std - ref_log_std)) - 1)
+    return shift.sum(-1), variance.sum(-1)
+
+
 def gaussian_kl_divergence(mu, sigma, mu_ref, sigma_ref):
     """KL(actor || reference), summed over latent coordinates before tanh."""
-    s, ref = _positive(sigma), _positive(sigma_ref)
-    shift = (_finite(mu) - _finite(mu_ref)) / ref
-    return 0.5 * np.sum((s / ref) ** 2 + shift**2 - 1 + 2 * np.log(ref / s), axis=-1)
+    args = np.broadcast_arrays(
+        _finite(mu), np.log(_positive(sigma)), _finite(mu_ref), np.log(_positive(sigma_ref))
+    )
+    return sum(gaussian_kl_terms(*args, exp=np.exp))
+
+
+def recursive_projection(commands, previous, lo, hi, delta):
+    """Operate in the caller's precision, with each applied target constraining the next."""
+    projected = np.empty_like(commands)
+    for k, command in enumerate(commands):
+        lower, upper = np.maximum(lo, previous - delta), np.minimum(hi, previous + delta)
+        if (lower > upper).any():
+            raise ValueError("Joint and step constraints have an empty intersection")
+        previous = np.clip(command, lower, upper)
+        projected[k] = previous
+    return projected
 
 
 def project_action_chunk(
@@ -54,7 +76,7 @@ def project_action_chunk(
     """Apply recursive constraints. Include grippers for world-model execution."""
     raw = _chunk(raw_actions)
     projected = raw.copy()
-    joint_slice = _JOINTS if raw.shape[1] == 16 and not project_grippers else slice(None)
+    joint_slice = ARM_INDICES if raw.shape[1] == 16 and not project_grippers else slice(None)
     width = raw[:, joint_slice].shape[1]
 
     def bounds(values):
@@ -64,12 +86,7 @@ def project_action_chunk(
     previous = bounds(prev_action)
     lo, hi = bounds(lower_bounds), bounds(upper_bounds)
     delta = _positive(bounds(max_delta))
-    for k, command in enumerate(raw[:, joint_slice]):
-        lower, upper = np.maximum(lo, previous - delta), np.minimum(hi, previous + delta)
-        if (lower > upper).any():
-            raise ValueError("Joint and step constraints have an empty intersection")
-        previous = np.clip(command, lower, upper)
-        projected[k, joint_slice] = previous
+    projected[:, joint_slice] = recursive_projection(raw[:, joint_slice], previous, lo, hi, delta)
     return projected
 
 
@@ -86,8 +103,8 @@ def command_velocity_and_acceleration(projected_actions, prev_action, prev_veloc
     previous = _vector(prev_action, commands.shape[1])
     previous_v = _vector(prev_velocity, commands.shape[1])
     interval = float(_positive(dt))
-    velocity = np.diff(commands, axis=0, prepend=previous[None]) / interval
-    acceleration = np.diff(velocity, axis=0, prepend=previous_v[None]) / interval
+    velocity = np.diff(np.vstack([previous, commands]), axis=0) / interval
+    acceleration = np.diff(np.vstack([previous_v, velocity]), axis=0) / interval
     return velocity, acceleration
 
 
@@ -102,22 +119,29 @@ def normalized_motion(v, acceleration, velocity_scale, acceleration_scale):
 
 
 def squared_excess(x):
-    return np.maximum(np.abs(_finite(x)) - 1, 0) ** 2
+    return np.maximum(np.abs(np.asarray(x, dtype=np.float64)) - 1, 0) ** 2
 
 
 def huber_penalty(x):
-    magnitude = np.abs(_finite(x))
-    return 0.5 * np.minimum(magnitude, 1) ** 2 + np.maximum(magnitude - 1, 0)
+    x = np.asarray(x, dtype=np.float64)
+    return np.where(np.abs(x) <= 1, 0.5 * x * x, np.abs(x) - 0.5)
+
+
+def motion_cost(normalized, *, acceleration=False, formula="sum_squared_excess_v2"):
+    """Return total and excess separately to preserve the live reduction order."""
+    base = huber_penalty(normalized) if acceleration else normalized**2
+    if formula == "mean_v1":
+        return float(np.mean(base)), 0.0
+    excess = float(np.sum(squared_excess(normalized)))
+    return float(np.sum(base)) + excess, excess
 
 
 def velocity_cost(v_norm):
-    v = _joints(_chunk(v_norm))
-    return np.sum(v**2 + squared_excess(v))
+    return motion_cost(_joints(_chunk(v_norm)))[0]
 
 
 def acceleration_cost(a_norm):
-    a = _joints(_chunk(a_norm))
-    return np.sum(huber_penalty(a) + squared_excess(a))
+    return motion_cost(_joints(_chunk(a_norm)), acceleration=True)[0]
 
 
 def compute_dynamics_penalty(
@@ -133,8 +157,21 @@ def compute_dynamics_penalty(
     return -lambda_c * correction - lambda_v * velocity - lambda_a * acceleration
 
 
-def compute_step_reward(progress_reward, dynamics_penalty, progress_weight=1.0):
-    return -1 + progress_weight * progress_reward + dynamics_penalty
+def compute_step_reward(
+    progress_reward,
+    dynamics_penalty,
+    progress_weight=1.0,
+    *,
+    success_bonus=0.0,
+    correction_penalty=0.0,
+):
+    # Apply correction first to retain the collector's floating-point order.
+    return (
+        (-1.0 + success_bonus)
+        + progress_weight * progress_reward
+        - correction_penalty
+        + dynamics_penalty
+    )
 
 
 def latent_noise(mu, sigma, epsilon, bound=1.0):

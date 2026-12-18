@@ -1,11 +1,11 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 import random
 from pathlib import Path
 
 import numpy as np
 import torch
-from omegaconf import OmegaConf
 
-from roboworld100.applications.in_model_rl.rpl.spaces import ObservationSpec, VectorSpec
 from roboworld100.applications.pi05 import load_pi05_api
 
 from .trainer import LatentNoisePolicy
@@ -19,10 +19,12 @@ class ResidualNoisePolicy(LatentNoisePolicy):
 
     @torch.inference_mode()
     def sample(self, observation, *, deterministic=False):
-        latent, _ = self.actor.act(observation, deterministic=deterministic)
-        dist = self.actor.action_dist
-        log_probability = dist.log_prob(latent, dist.gaussian_actions)
-        return latent, log_probability, dist.distribution.mean, dist.distribution.stddev
+        training = self.actor.training
+        try:
+            self.actor.eval()
+            return self.actor(observation, deterministic=deterministic, collector=True)
+        finally:
+            self.actor.train(training)
 
 
 def seed_all(seed):
@@ -33,69 +35,11 @@ def seed_all(seed):
         torch.cuda.manual_seed_all(seed)
 
 
-def initialize_nearzero_std(actor, std):
-    """Change only the std head, after upstream initialization; consume no RNG."""
-    import math
-
-    if not math.isfinite(std) or std <= 0:
-        raise ValueError("invalid initial actor std")
-    if not isinstance(actor.log_std_layer, torch.nn.Linear):
-        raise TypeError("near-zero initialization requires a linear std head")
-    with torch.no_grad():
-        actor.log_std_layer.weight.zero_()
-        actor.log_std_layer.bias.fill_(math.log(std))
-
-
 def build_sac(cfg, device):
-    # Keep the upstream initialization order for compatible seeded actor weights.
-    from roboworld100.applications.in_model_rl.rpl.algorithms.sac import SACConfig
-    from roboworld100.applications.in_model_rl.rpl.buffers.replay_buffer import ReplayBuffer
-    from roboworld100.applications.in_model_rl.rpl.buffers.samplers import RandomSampler
-    from roboworld100.applications.in_model_rl.rpl.policy_init import (
-        initialize_residual_gaussian_actor,
-    )
-    from roboworld100.applications.in_model_rl.rpl.utils.training_utils import (
-        build_actor_critic_models,
-    )
+    from .rpl.sac import ReferenceKLRegularizedSAC
 
     seed_all(int(cfg.dsrl.actor_seed))
-    observation_space = ObservationSpec(
-        {
-            "state": VectorSpec(-np.inf, np.inf, (16,), np.float32),
-            "dino_embedding": VectorSpec(-np.inf, np.inf, (768,), np.float32),
-        }
-    )
-    action_space = VectorSpec(-1.0, 1.0, (32,), np.float32)
-    actor, critic, value = build_actor_critic_models(
-        observation_space, action_space, cfg, device, remove_obs_keys=[]
-    )
-    initialize_residual_gaussian_actor(actor, output_gain=float(cfg.dsrl.actor_output_init_gain))
-    if cfg.tianji.regularization.reference == "startup_nearzero_gaussian":
-        initialize_nearzero_std(actor, float(cfg.tianji.regularization.initial_actor_std))
-    from .velocity_observation import add_velocity_observation
-
-    add_velocity_observation(actor, critic)
-    del value
-    options = OmegaConf.to_container(cfg.online_algorithm, resolve=True)
-    options.update(
-        gamma=float(cfg.online_algorithm.gamma) ** 5,
-        target_entropy=-16,
-        actor=actor,
-        critic=critic,
-        buffer=ReplayBuffer(capacity=int(cfg.buffer.capacity), sampler=RandomSampler()),
-        env=None,
-        logger=None,
-        action_space=action_space,
-    )
-    from .regularized_sac import ReferenceKLRegularizedSAC
-
-    algorithm = ReferenceKLRegularizedSAC(
-        SACConfig(**options),
-        reference_kl_beta=float(cfg.tianji.regularization.reference_kl_beta),
-        controller_config=OmegaConf.to_container(cfg.tianji.regularization, resolve=True),
-    )
-    assert len(algorithm.critic.critics) == 5 and algorithm.gamma == 0.99**5
-    return algorithm
+    return ReferenceKLRegularizedSAC(cfg, device)
 
 
 def policy_batch(obs, device):
@@ -109,7 +53,7 @@ class Dino:
     def __init__(self, cfg, device):
         from transformers import AutoImageProcessor, AutoModel
 
-        from .preflight import use_robometer_checkout
+        from .trainer import use_robometer_checkout
 
         use_robometer_checkout()
 
@@ -186,14 +130,14 @@ class WristPi05:
 
     @torch.inference_mode()
     def infer(self, frame, state, noise, instruction):
-        from .mosaic import normalize_policy_view, split_tianji_mosaic
+        from .resets import wrist_pair
 
-        views = split_tianji_mosaic(frame)
+        left, right = np.split(wrist_pair(frame), 2, axis=1)
         item = {
-            f"observation.images.{key}": torch.from_numpy(
-                normalize_policy_view(views[key])
-            ).permute(2, 0, 1)
-            for key in ("left_wrist", "right_wrist")
+            f"observation.images.{key}": torch.from_numpy(view.astype(np.float32) / 255.0).permute(
+                2, 0, 1
+            )
+            for key, view in (("left_wrist", left), ("right_wrist", right))
         }
         item.update(
             {"observation.state": torch.as_tensor(state, dtype=torch.float32), "task": instruction}

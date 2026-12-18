@@ -1,3 +1,5 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 """Run Tianji in-model RL training, services and data preparation."""
 
 import argparse
@@ -75,13 +77,13 @@ def main(argv=None, *, default_mode="train"):
             if args.dry_run:
                 result = {**vars(args), "required_arguments": missing}
             elif mode == "prepare-resets":
-                from .prepare_resets import prepare
+                from .resets import prepare
 
                 result = prepare(
                     args.source_dataset, args.world_data, args.output, args.episodes, args.offset
                 )
             else:
-                from .calibrate import write_calibration
+                from .calibration import write_calibration
 
                 result = write_calibration(args.source, args.stats, ids, args.output)
         else:

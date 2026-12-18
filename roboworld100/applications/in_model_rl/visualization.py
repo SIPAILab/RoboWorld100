@@ -1,56 +1,165 @@
+# Copyright (c) 2026 MarshCurrant
+# SPDX-License-Identifier: MIT
 from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Sequence
 
 import numpy as np
 
-from .video import write_h264_mp4
+
+def _executable(name):
+    """Prefer an explicit override, then bundled ffmpeg, then the system PATH."""
+    variable = "WORLD_RL_" + name.upper()
+    configured = os.environ.get(variable, "").strip()
+    if configured:
+        path = Path(configured)
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise RuntimeError(f"configured {variable} is not executable: {path}")
+        return str(path)
+    if name == "ffmpeg":
+        try:
+            import imageio_ffmpeg
+
+            bundled = Path(imageio_ffmpeg.get_ffmpeg_exe())
+            if bundled.is_file() and os.access(bundled, os.X_OK):
+                return str(bundled)
+        except (ImportError, RuntimeError):
+            pass
+    system = shutil.which(name)
+    if system is None:
+        raise RuntimeError(f"evaluation videos require {name}. Configure {variable}")
+    return system
+
+
+def verify_h264_mp4(path: str | Path, *, expected_frames: int) -> dict[str, object]:
+    """Verify codec and decoded frame count with ffprobe."""
+    ffprobe = _executable("ffprobe")
+    source = Path(path)
+    command = [
+        ffprobe,
+        "-v",
+        "error",
+        "-count_frames",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=codec_name,nb_read_frames",
+        "-of",
+        "json",
+        str(source),
+    ]
+    completed = subprocess.run(command, check=True, capture_output=True, text=True)
+
+    payload = json.loads(completed.stdout)
+    streams = payload.get("streams") or []
+    if len(streams) != 1:
+        raise RuntimeError(f"ffprobe found {len(streams)} video streams in {source}")
+    codec = str(streams[0].get("codec_name", ""))
+    frames = int(streams[0].get("nb_read_frames", -1))
+    if codec != "h264" or frames != int(expected_frames):
+        raise RuntimeError(
+            f"invalid video contract for {source}: codec={codec}, frames={frames}, expected={expected_frames}"
+        )
+    return {"codec": codec, "frames": frames, "path": str(source), "ffprobe": ffprobe}
+
+
+def write_h264_mp4(
+    path: str | Path,
+    frames: Iterable[np.ndarray],
+    *,
+    fps: int,
+    width: int,
+    height: int,
+    input_pixel_format: str = "rgb24",
+) -> None:
+    """Atomically stream uint8 frames to a broadly playable H.264 MP4."""
+
+    if fps <= 0 or width <= 0 or height <= 0:
+        raise ValueError("fps and frame dimensions must be positive")
+    if input_pixel_format not in {"rgb24", "bgr24"}:
+        raise ValueError(f"unsupported raw pixel format {input_pixel_format!r}")
+    ffmpeg = _executable("ffmpeg")
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.stem}.tmp.mp4")
+    command = [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        input_pixel_format,
+        "-video_size",
+        f"{width}x{height}",
+        "-framerate",
+        str(fps),
+        "-i",
+        "-",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        str(temporary),
+    ]
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    frame_count = 0
+    try:
+        assert process.stdin is not None
+        for frame in frames:
+            value = np.asarray(frame)
+            if value.shape != (height, width, 3) or value.dtype != np.uint8:
+                raise ValueError(
+                    f"video frame must be uint8[{height},{width},3], got {value.dtype}{value.shape}"
+                )
+            process.stdin.write(np.ascontiguousarray(value).tobytes())
+            frame_count += 1
+        process.stdin.close()
+        stderr = process.stderr.read() if process.stderr is not None else b""
+        return_code = process.wait()
+        if frame_count == 0:
+            raise ValueError("video requires at least one frame")
+        if return_code:
+            message = stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"ffmpeg H.264 encoding failed ({return_code}): {message}")
+        os.replace(temporary, destination)
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        temporary.unlink(missing_ok=True)
+        raise
+    finally:
+        if process.stdin is not None and not process.stdin.closed:
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
+        if process.stderr is not None:
+            process.stderr.close()
+
 
 PLOT_HEIGHT = 220
-
-
-def select_random_episode_indices(
-    start: int,
-    stop: int,
-    count: int,
-    seed: int,
-) -> tuple[int, ...]:
-    candidates = np.arange(int(start), int(stop), dtype=np.int64)
-    if count <= 0 or count > len(candidates):
-        raise ValueError(f"count must be inside [1,{len(candidates)}], got {count}")
-    selected = np.random.default_rng(int(seed)).choice(candidates, size=int(count), replace=False)
-    return tuple(int(value) for value in selected)
-
-
-def random_episode_candidate_order(
-    start: int,
-    stop: int,
-    count: int,
-    seed: int,
-) -> tuple[int, ...]:
-    """Return the requested sample followed by deterministic replacement candidates."""
-    candidates = np.arange(int(start), int(stop), dtype=np.int64)
-    if count <= 0 or count > len(candidates):
-        raise ValueError(f"count must be inside [1,{len(candidates)}], got {count}")
-    rng = np.random.default_rng(int(seed))
-    requested = rng.choice(candidates, size=int(count), replace=False)
-    requested_set = {int(value) for value in requested}
-    remaining = np.asarray(
-        [int(value) for value in candidates if int(value) not in requested_set],
-        dtype=np.int64,
-    )
-    replacements = rng.permutation(remaining)
-    return tuple(int(value) for value in np.concatenate((requested, replacements)))
-
-
-def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.replace(temporary, path)
 
 
 def _curve_point(raw_step: int, value: float, *, width: int, max_steps: int) -> tuple[int, int]:
@@ -91,24 +200,10 @@ def render_curve_frame(
     terminated: bool,
     truncated: bool,
     success_threshold: float,
-    detection_signal: str = "success_probability",
-    detection_family: str = "all_consecutive",
-    detection_window: int = 2,
-    detection_required: int = 2,
-    minimum_raw_step: int = 25,
 ) -> np.ndarray:
     import cv2
 
     image = np.asarray(frame)
-    if image.shape != (352, 640, 3) or image.dtype != np.uint8:
-        raise ValueError(
-            f"diagnostic frame must be uint8[352,640,3], got {image.dtype}{image.shape}"
-        )
-    if not (len(curve_raw_steps) == len(progress) == len(success_probability)):
-        raise ValueError("curve steps, progress, and success probability must have equal lengths")
-    if max_steps <= 0:
-        raise ValueError("max_steps must be positive")
-
     width = image.shape[1]
     panel = np.full((PLOT_HEIGHT, width, 3), 245, dtype=np.uint8)
     left, right, top, bottom = 55, 20, 42, 34
@@ -123,7 +218,7 @@ def render_curve_frame(
         cv2.putText(
             panel, f"{value:.1f}", (8, y + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (45, 45, 45), 1
         )
-    threshold_color = progress_color if detection_signal == "progress" else success_color
+    threshold_color = success_color
     _, threshold_y = _curve_point(0, success_threshold, width=width, max_steps=max_steps)
     cv2.line(panel, (x0, threshold_y), (x1, threshold_y), threshold_color, 1, cv2.LINE_AA)
     cv2.putText(
@@ -168,14 +263,7 @@ def render_curve_frame(
     latest = int(np.searchsorted(np.asarray(curve_raw_steps), current_raw_step, side="right") - 1)
     latest_progress = "n/a" if latest < 0 else f"{float(progress[latest]):.3f}"
     latest_success = "n/a" if latest < 0 else f"{float(success_probability[latest]):.3f}"
-    if (detection_signal, detection_family, detection_window, detection_required) != (
-        "success_probability",
-        "all_consecutive",
-        2,
-        2,
-    ):
-        raise ValueError("video detector must match the Tianji consecutive-two contract")
-    from .detector import ConsecutiveDetector
+    from .environment import ConsecutiveDetector
 
     detector = ConsecutiveDetector()
     for index in range(latest + 1):
@@ -223,7 +311,7 @@ def render_curve_frame(
     )
     cv2.putText(
         panel,
-        f"detector {detection_signal}/{detection_family}: {detector_status}",
+        f"detector success_probability/all_consecutive: {detector_status}",
         (10, 38),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.38,
@@ -236,10 +324,6 @@ def render_curve_frame(
     visual_rows = [panel, video_bgr]
     if wrist_pair is not None:
         pair = np.asarray(wrist_pair)
-        if pair.shape != (168, 640, 3) or pair.dtype != np.uint8:
-            raise ValueError(
-                f"diagnostic wrist pair must be uint8[168,640,3], got {pair.dtype}{pair.shape}"
-            )
         pair_bgr = cv2.cvtColor(np.ascontiguousarray(pair), cv2.COLOR_RGB2BGR)
         cv2.putText(
             pair_bgr,
@@ -275,6 +359,15 @@ def save_curve_video(
     detection_required: int = 2,
     minimum_raw_step: int = 25,
 ) -> None:
+    if (detection_signal, detection_family, detection_window, detection_required) != (
+        "success_probability",
+        "all_consecutive",
+        2,
+        2,
+    ):
+        raise ValueError("video detector must match the Tianji consecutive-two contract")
+    if max_steps <= 0 or not (len(curve_raw_steps) == len(progress) == len(success_probability)):
+        raise ValueError("expected aligned evaluation curves and positive horizon")
     value = np.asarray(frames)
     if value.ndim != 4 or value.shape[1:] != (352, 640, 3) or value.dtype != np.uint8:
         raise ValueError(f"video frames must be uint8[T,352,640,3], got {value.dtype}{value.shape}")
@@ -299,11 +392,6 @@ def save_curve_video(
                 terminated=terminated,
                 truncated=truncated,
                 success_threshold=success_threshold,
-                detection_signal=detection_signal,
-                detection_family=detection_family,
-                detection_window=detection_window,
-                detection_required=detection_required,
-                minimum_raw_step=minimum_raw_step,
             )
 
     write_h264_mp4(
