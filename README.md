@@ -18,13 +18,15 @@
 </p>
 
 <p>
-  <sup>1</sup>Simate ·
-  <sup>2</sup>Shanghai Jiao Tong University ·
-  <sup>3</sup>Fudan University ·
-  <sup>4</sup>Nanjing University<br/>
-  <sup>5</sup>Tongji University ·
-  <sup>6</sup>Southern University of Science and Technology ·
-  <sup>7</sup>The Hong Kong University of Science and Technology
+  <sub>
+    <sup>1</sup>Simate ·
+    <sup>2</sup>Shanghai Jiao Tong University ·
+    <sup>3</sup>Fudan University ·
+    <sup>4</sup>Nanjing University<br/>
+    <sup>5</sup>Tongji University ·
+    <sup>6</sup>Southern University of Science and Technology ·
+    <sup>7</sup>The Hong Kong University of Science and Technology
+  </sub>
 </p>
 
 <p>
