@@ -5,35 +5,38 @@
 <h3>Learning and Evaluating Robot World Models from Diverse Play</h3>
 
 <p>
-  <a href="https://roboworld100.github.io/"><img src="https://img.shields.io/badge/Project_Page-roboworld100.github.io-0F766E?style=flat-square&logo=googlechrome&logoColor=white" alt="Project Page" /></a>
-  <img src="https://img.shields.io/badge/Paper-Coming_Soon-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="Paper" />
+  <strong>Haowen Gong</strong><sup>1,2*</sup>,
+  <strong>Qiming Qiu</strong><sup>1,3*</sup>,
+  <strong>Mazeyu Ji</strong><sup>1*†</sup>,
+  <strong>Zhongyuan Bao</strong><sup>3</sup>,
+  <strong>Zijian Wu</strong><sup>1,4</sup>,<br/>
+  <strong>Kaiyan Xiao</strong><sup>1,5</sup>,
+  <strong>Zhe Cheng</strong><sup>1,5</sup>,
+  <strong>Shengzhe Gan</strong><sup>1,6</sup>,
+  <strong>Xinglei Yu</strong><sup>1,3</sup>,
+  <strong>Fangneng Zhan</strong><sup>1,7✉</sup>
+</p>
+
+<p>
+  <sup>1</sup>Simate ·
+  <sup>2</sup>Shanghai Jiao Tong University ·
+  <sup>3</sup>Fudan University ·
+  <sup>4</sup>Nanjing University<br/>
+  <sup>5</sup>Tongji University ·
+  <sup>6</sup>Southern University of Science and Technology ·
+  <sup>7</sup>The Hong Kong University of Science and Technology
+</p>
+
+<p>
+  <sub>* Equal contribution &nbsp;·&nbsp; † Project lead &nbsp;·&nbsp; ✉ Corresponding author</sub>
+</p>
+
+<p>
+  <a href="https://boardersmoved.github.io/roboworld100-page/"><img src="https://img.shields.io/badge/Project_Page-RoboWorld100-0F766E?style=flat-square&logo=googlechrome&logoColor=white" alt="Project Page" /></a>
+  <a href="https://arxiv.org/abs/2612.11069"><img src="https://img.shields.io/badge/Paper-arXiv%3A_2612.11069-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="Paper on arXiv (2612.11069)" /></a>
   <img src="https://img.shields.io/badge/Dataset-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Dataset" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="License" /></a>
   <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
-</p>
-
-<p>
-  <strong>Haowen Gong</strong><sup>2*†</sup>,
-  <strong>Qiming Qiu</strong><sup>3*†</sup>,
-  <strong>Mazeyu Ji</strong><sup>1*</sup>,
-  <strong>Zhongyuan Bao</strong><sup>3</sup>,
-  <strong>Zijian Wu</strong><sup>4†</sup>,<br/>
-  <strong>Kaiyan Xiao</strong><sup>5†</sup>,
-  <strong>Zhe Cheng</strong><sup>5†</sup>,
-  <strong>Shengzhe Gan</strong><sup>6†</sup>,
-  <strong>Xinglei Yu</strong><sup>3†</sup>,
-  <strong>Fangneng Zhan</strong><sup>7✉</sup>
-</p>
-
-<p>
-  <sup>1</sup>Simate &nbsp;·&nbsp;
-  <sup>2</sup>Shanghai Jiao Tong University &nbsp;·&nbsp;
-  <sup>3</sup>Fudan University &nbsp;·&nbsp;
-  <sup>4</sup>Nanjing University &nbsp;·&nbsp;
-  <sup>5</sup>Tongji University &nbsp;·&nbsp;
-  <sup>6</sup>SUSTech &nbsp;·&nbsp;
-  <sup>7</sup>HKUST<br/>
-  <sub>* Equal contribution &nbsp;·&nbsp; † Work done during internship at Simate &nbsp;·&nbsp; ✉ Corresponding author</sub>
 </p>
 
 <p>
@@ -54,8 +57,8 @@
 ## News and Release Status
 
 - [x] **Codebase & Benchmark Release (`v0.1.0`)**: Released the full RoboWorld100 software suite—9-platform data preparation, Ego 6-camera hand reconstruction, 4 world-model adapters with pinned upstream patches, 3-axis & long-horizon evaluation, matched-budget play ablation, closed-loop $\pi_{0.5}$ policy evaluation, and the full In-Model RL (Reference-KL SAC + DSRL) trainer.
-- [x] **Project Page**: Interactive 104-setting task explorer and video rollouts are live at [roboworld100.github.io](https://roboworld100.github.io/).
-- [ ] **Paper / arXiv**: Link pending public posting.
+- [x] Read the **paper** on [arXiv (2612.11069)](https://arxiv.org/abs/2612.11069).
+- [x] Explore all 104 settings and watch video rollouts on the [**project page**](https://boardersmoved.github.io/roboworld100-page/).
 - [ ] **HuggingFace Dataset**: 104-setting human-play trajectories (~13,000 episodes) are pending upload ([Data and external assets guide](docs/checkpoints_and_data.md)).
 
 ## Overview
@@ -190,16 +193,18 @@ RoboWorld100/
 
 ## Citation
 
-If you find RoboWorld100 useful in your research, please consider citing our work ([CITATION.cff](CITATION.cff)):
+If you use RoboWorld100 in your research, please cite [our paper](https://arxiv.org/abs/2612.11069). For the software citation, see [CITATION.cff](CITATION.cff).
 
 ```bibtex
-@software{roboworld100,
-  author = {Gong, Haowen and Qiu, Qiming and Ji, Mazeyu and Bao, Zhongyuan and
-            Wu, Zijian and Xiao, Kaiyan and Cheng, Zhe and Gan, Shengzhe and
-            Yu, Xinglei and Zhan, Fangneng},
+@misc{gong2026roboworld100,
   title = {{RoboWorld100}: Learning and Evaluating Robot World Models from Diverse Play},
-  version = {0.1.0},
-  url = {https://roboworld100.github.io/}
+  author = {Haowen Gong and Qiming Qiu and Mazeyu Ji and Zhongyuan Bao and Zijian Wu and
+            Kaiyan Xiao and Zhe Cheng and Shengzhe Gan and Xinglei Yu and Fangneng Zhan},
+  year = {2026},
+  eprint = {2612.11069},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.RO},
+  url = {https://arxiv.org/abs/2612.11069}
 }
 ```
 

@@ -11,16 +11,19 @@ LIMIT_BYTES = 5_000_000
 FORBIDDEN_SUFFIXES = {".pt", ".pth", ".ckpt", ".safetensors", ".mp4", ".npz", ".parquet", ".whl"}
 
 # Split the identifying text so that these checks can scan their own source.
+PROJECT_ACCOUNT = "Boarders" + "moved"
 LITERALS = (
     "8.140." + "34.152",
     "172." + "16.",
     "BJ-" + "TENCENT-",
     "sin" + "fra",
     "oss" + "util",
-    "Boarders" + "moved",
+    PROJECT_ACCOUNT,
     "codex_" + "backup",
     "5090" + "dev",
 )
+# Public project page linked from the arXiv record. Other mentions of the account stay private.
+PROJECT_URL = f"https://{PROJECT_ACCOUNT.lower()}.github.io/roboworld100-page/".encode()
 PATTERNS = {
     "internal identifier": "|".join(re.escape(item) for item in LITERALS),
     "internal absolute path": r"/(?:" + "j" + "fs|local" + "jfs|ho" + "me|da" + r"ta\d*|Us" + r"ers)/",
@@ -46,7 +49,21 @@ def _matches(rule, pattern, relative, contents):
     # start. File bodies and symlink targets may contain paths anywhere.
     name_match = (pattern.match(b"/" + path) if rule == "internal absolute path"
                   else pattern.search(path))
+    if rule == "internal identifier" and relative == Path("README.md"):
+        for link in (b'href="' + PROJECT_URL + b'"', b"](" + PROJECT_URL + b")"):
+            contents = contents.replace(link, b"")
     return name_match or pattern.search(contents)
+
+
+def test_public_project_links():
+    rule = "internal identifier"
+    pattern = RULES[rule]
+    readme = Path("README.md")
+    links = b'<a href="' + PROJECT_URL + b'">Project</a> [Project](' + PROJECT_URL + b")"
+    assert not _matches(rule, pattern, readme, links)
+    assert _matches(rule, pattern, Path("notes.md"), links)
+    assert _matches(rule, pattern, readme, links + PROJECT_ACCOUNT.encode())
+    assert _matches(rule, pattern, readme, b"[Other](" + PROJECT_URL + b"private)")
 
 
 def test_absolute_path_boundaries():
