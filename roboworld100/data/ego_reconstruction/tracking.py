@@ -79,22 +79,14 @@ def clean_bbox_sequence(
         raise ValueError("max_gap must be non-negative")
     cleaned = [None if box is None else np.asarray(box, dtype=np.float64).copy() for box in boxes]
     sources = [BBoxSource.MISSING if box is None else BBoxSource.RAW for box in boxes]
-    index = 0
-    while index < len(cleaned):
-        if cleaned[index] is not None:
-            index += 1
+    # Only interpolate between observed endpoints.
+    observed = [i for i, box in enumerate(cleaned) if box is not None]
+    for left, right in zip(observed, observed[1:]):
+        start = left + 1
+        gap = right - start
+        if not 0 < gap <= max_gap:
             continue
-        start = index
-        while index < len(cleaned) and cleaned[index] is None:
-            index += 1
-        stop = index
-        gap = stop - start
-        # Never extrapolate boundaries or bridge a long occlusion.
-        if start == 0 or stop == len(cleaned) or gap > max_gap:
-            continue
-        before = cleaned[start - 1]
-        after = cleaned[stop]
-        assert before is not None and after is not None
+        before, after = cleaned[left], cleaned[right]
         before_size = np.maximum(before[2:] - before[:2], 1e-6)
         after_size = np.maximum(after[2:] - after[:2], 1e-6)
         scale_ratio = np.maximum(after_size / before_size, before_size / after_size)

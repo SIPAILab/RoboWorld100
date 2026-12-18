@@ -2,8 +2,7 @@
 
 The inference reader deliberately has a fixed topic and protobuf contract.  It
 does not instantiate messages from descriptors embedded in an MCAP and it
-never requests annotation or hand-tracking channels.  Ground truth is exposed
-by a separate reader so evaluation data cannot accidentally enter inference.
+never requests annotation or hand-tracking channels.
 
 ``T_b_c`` in the camera calibration is interpreted literally as camera-to-base
 (``T_body_camera``); it is not inverted.  VIO messages describe
@@ -36,33 +35,16 @@ CAMERA_IMAGE_TOPICS = {
 CAMERA_INFO_TOPICS = {
     camera_id: f"/robot0/sensor/camera{camera_id}/camera_info" for camera_id in CAMERA_IDS
 }
-GT_TOPICS = {
-    "left": "/robot0/handtracking/left",
-    "right": "/robot0/handtracking/right",
-}
-
 INFERENCE_TOPICS = frozenset(
     [VIO_TOPIC, *CAMERA_IMAGE_TOPICS.values(), *CAMERA_INFO_TOPICS.values()]
 )
 
-# These checks intentionally cover both current capture names and likely
-# historical spellings.  They are checked before the generic allowlist so a
-# request fails with an explicit data-leak error instead of an "unknown topic".
-_FORBIDDEN_TOPIC_MARKERS = (
-    "/handtracking",
-    "/handtracking_raw",
-    "/pre/hand_keypoints2d",
-    "/annotation",
-    "/annotations",
-    "/label",
-    "/labels",
-)
+_FORBIDDEN_TOPIC_MARKERS = ("/handtracking", "/pre/hand_keypoints2d", "/annotation", "/label")
 
 EXPECTED_SCHEMAS = {
     **{topic: "foxglove.CompressedImage" for topic in CAMERA_IMAGE_TOPICS.values()},
     **{topic: "foxglove.CameraCalibration" for topic in CAMERA_INFO_TOPICS.values()},
     VIO_TOPIC: "foxglove.PoseInFrame",
-    **{topic: "foxglove.HandPointFrameInfo" for topic in GT_TOPICS.values()},
 }
 
 # Homogeneous version of the dataset's EEF-to-body convention rotation.
@@ -88,12 +70,6 @@ class CameraCalibration:
     camera: DoubleSphereCamera
     transform_body_camera: np.ndarray
 
-    def __post_init__(self) -> None:
-        transform = np.asarray(self.transform_body_camera, dtype=np.float64)
-        if transform.shape != (4, 4):
-            raise ValueError("transform_body_camera must have shape (4, 4)")
-        object.__setattr__(self, "transform_body_camera", transform)
-
 
 @dataclass(frozen=True)
 class VioPose:
@@ -111,16 +87,8 @@ class CaptureTimeline:
     vio_indices: np.ndarray
 
     @property
-    def camera_mask(self) -> np.ndarray:
-        return self.camera_indices >= 0
-
-    @property
-    def vio_mask(self) -> np.ndarray:
-        return self.vio_indices >= 0
-
-    @property
     def fully_synchronized(self) -> np.ndarray:
-        return self.vio_mask & self.camera_mask.all(axis=1)
+        return (self.vio_indices >= 0) & (self.camera_indices >= 0).all(axis=1)
 
 
 @dataclass(frozen=True)
@@ -132,16 +100,6 @@ class CaptureData:
     calibrations: Mapping[str, CameraCalibration]
     vio: tuple[VioPose, ...]
     timeline: CaptureTimeline
-
-
-@dataclass(frozen=True)
-class GroundTruthSample:
-    timestamp_ns: int
-    side: str
-    is_valid: bool
-    joints_3d: np.ndarray
-    bone_names: tuple[str, ...]
-    global_orientations_xyzw: np.ndarray
 
 
 def _is_forbidden_topic(topic: str) -> bool:
@@ -225,16 +183,6 @@ def _last_bytes(fields: Mapping[int, list[tuple[int, Any]]], number: int) -> byt
     return bytes(value)
 
 
-def _last_varint(fields: Mapping[int, list[tuple[int, Any]]], number: int) -> int:
-    values = fields.get(number, [])
-    if not values:
-        return 0
-    wire_type, value = values[-1]
-    if wire_type != 0:
-        raise ValueError(f"protobuf field {number} is not a varint")
-    return int(value)
-
-
 def _last_uint32(fields: Mapping[int, list[tuple[int, Any]]], number: int) -> int:
     """Read protobuf uint32/fixed32 while tolerating historical schemas."""
     values = fields.get(number, [])
@@ -263,22 +211,14 @@ def _repeated_doubles(fields: Mapping[int, list[tuple[int, Any]]], number: int) 
     return result
 
 
-def _xyz_from_bytes(buffer: bytes) -> np.ndarray:
+def _components(buffer, count):
     fields = _field_values(buffer)
-    values = []
-    for number in (1, 2, 3):
-        raw = fields.get(number, [])
-        values.append(struct.unpack("<d", raw[-1][1])[0] if raw else 0.0)
-    return np.asarray(values, dtype=np.float64)
-
-
-def _quat_from_bytes(buffer: bytes) -> np.ndarray:
-    fields = _field_values(buffer)
-    values = []
-    for number in (1, 2, 3, 4):
-        raw = fields.get(number, [])
-        values.append(struct.unpack("<d", raw[-1][1])[0] if raw else (1.0 if number == 4 else 0.0))
-    return np.asarray(values, dtype=np.float64)
+    return np.array(
+        [
+            struct.unpack("<d", fields[i][-1][1])[0] if i in fields else float(i == 4)
+            for i in range(1, count + 1)
+        ]
+    )
 
 
 def transform_from_translation_quaternion(values: Sequence[float]) -> np.ndarray:
@@ -337,24 +277,12 @@ def parse_camera_calibration(message: bytes | Any, camera_id: int) -> CameraCali
 def parse_vio_pose(message: bytes | Any, timestamp_ns: int) -> VioPose:
     """Parse PoseInFrame and apply the fixed EEF-to-body convention."""
     if isinstance(message, (bytes, bytearray, memoryview)):
-        fields = _field_values(bytes(message))
-        pose_fields = _field_values(_last_bytes(fields, 3))
-        position = _xyz_from_bytes(_last_bytes(pose_fields, 1))
-        quaternion = _quat_from_bytes(_last_bytes(pose_fields, 2))
+        pose = _field_values(_last_bytes(_field_values(bytes(message)), 3))
+        position = _components(_last_bytes(pose, 1), 3)
+        quaternion = _components(_last_bytes(pose, 2), 4)
     else:
-        position = np.array(
-            [message.pose.position.x, message.pose.position.y, message.pose.position.z],
-            dtype=np.float64,
-        )
-        quaternion = np.array(
-            [
-                message.pose.orientation.x,
-                message.pose.orientation.y,
-                message.pose.orientation.z,
-                message.pose.orientation.w,
-            ],
-            dtype=np.float64,
-        )
+        position = [getattr(message.pose.position, axis) for axis in "xyz"]
+        quaternion = [getattr(message.pose.orientation, axis) for axis in "xyzw"]
     world_eef = np.eye(4, dtype=np.float64)
     world_eef[:3, :3] = quaternion_xyzw_to_matrix(quaternion)
     world_eef[:3, 3] = position
@@ -657,112 +585,3 @@ class InferenceCaptureReader:
             for timestamp_ns, image in decoders[camera_id].flush():
                 if timestamp_ns >= 0:
                     yield camera_id, int(timestamp_ns), image
-
-
-def _parse_hand_sample(message: bytes | Any, timestamp_ns: int, side: str) -> GroundTruthSample:
-    if isinstance(message, (bytes, bytearray, memoryview)):
-        fields = _field_values(bytes(message))
-        is_valid = bool(_last_varint(fields, 3))
-        bone_payloads = [bytes(value) for wire, value in fields.get(2, []) if wire == 2]
-        names: list[str] = []
-        joints: list[np.ndarray] = []
-        orientations: list[np.ndarray] = []
-        for payload in bone_payloads:
-            bone_fields = _field_values(payload)
-            names.append(_last_bytes(bone_fields, 1).decode("utf-8", "replace"))
-            global_fields = _field_values(_last_bytes(bone_fields, 3))
-            joints.append(_xyz_from_bytes(_last_bytes(global_fields, 1)))
-            orientations.append(_quat_from_bytes(_last_bytes(global_fields, 4)))
-    else:
-        is_valid = bool(message.is_valid)
-        names = [str(bone.bone_name) for bone in message.bone_data]
-        joints = [
-            np.array(
-                [bone.to_global.position.x, bone.to_global.position.y, bone.to_global.position.z],
-                dtype=np.float64,
-            )
-            for bone in message.bone_data
-        ]
-        orientations = [
-            np.array(
-                [
-                    bone.to_global.orientation.x,
-                    bone.to_global.orientation.y,
-                    bone.to_global.orientation.z,
-                    bone.to_global.orientation.w,
-                ],
-                dtype=np.float64,
-            )
-            for bone in message.bone_data
-        ]
-    if is_valid and len(joints) != 21:
-        raise ValueError(f"valid {side} ground truth has {len(joints)} joints, expected 21")
-    if not is_valid:
-        joint_array = np.full((21, 3), np.nan, dtype=np.float64)
-        orientation_array = np.full((21, 4), np.nan, dtype=np.float64)
-    else:
-        joint_array = np.asarray(joints, dtype=np.float64)
-        orientation_array = np.asarray(orientations, dtype=np.float64)
-    return GroundTruthSample(
-        int(timestamp_ns), side, is_valid, joint_array, tuple(names), orientation_array
-    )
-
-
-class GroundTruthReader:
-    """Evaluation-only reader for the two hand-tracking channels."""
-
-    def __init__(
-        self,
-        path: str | Path,
-        *,
-        record_source: Callable[[Path, tuple[str, ...]], Iterable[RawRecord]] | None = None,
-    ) -> None:
-        self.path = Path(path)
-        self._record_source = record_source or _default_record_source
-
-    def iter_samples(self, sides: Iterable[str] = ("left", "right")) -> Iterator[GroundTruthSample]:
-        selected = tuple(dict.fromkeys(str(side) for side in sides))
-        invalid = [side for side in selected if side not in GT_TOPICS]
-        if invalid:
-            raise ValueError(f"unknown hand side(s): {invalid}")
-        topics = tuple(GT_TOPICS[side] for side in selected)
-        for record in self._record_source(self.path, topics):
-            if record.topic not in topics:
-                raise RuntimeError(f"record source returned unrequested topic {record.topic}")
-            _check_schema(record)
-            side = "left" if record.topic == GT_TOPICS["left"] else "right"
-            yield _parse_hand_sample(record.data, record.log_time_ns, side)
-
-    def read(self) -> dict[str, tuple[GroundTruthSample, ...]]:
-        samples: dict[str, list[GroundTruthSample]] = {"left": [], "right": []}
-        for sample in self.iter_samples():
-            samples[sample.side].append(sample)
-        for side in samples:
-            samples[side].sort(key=lambda sample: sample.timestamp_ns)
-        return {side: tuple(values) for side, values in samples.items()}
-
-
-__all__ = [
-    "CAMERA_IDS",
-    "CAMERA_IMAGE_TOPICS",
-    "CAMERA_INFO_TOPICS",
-    "GT_TOPICS",
-    "INFERENCE_TOPICS",
-    "VIO_TOPIC",
-    "R_BODY",
-    "CameraCalibration",
-    "CaptureData",
-    "CaptureTimeline",
-    "GroundTruthReader",
-    "GroundTruthSample",
-    "InferenceCaptureReader",
-    "RawRecord",
-    "StatefulImageDecoder",
-    "VioPose",
-    "build_timeline",
-    "sample_timeline",
-    "parse_camera_calibration",
-    "parse_vio_pose",
-    "quaternion_xyzw_to_matrix",
-    "transform_from_translation_quaternion",
-]

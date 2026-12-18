@@ -158,3 +158,68 @@ def test_external_hggt_checkout_and_required_checkpoint_components(monkeypatch):
         finally:
             for key in ("hggt.models.hggt", "hggt.models", "hggt"):
                 sys.modules.pop(key, None)
+
+
+def test_asset_digest_and_topic_boundary(model_tmpdir, monkeypatch):
+    import hashlib
+
+    from roboworld100.data.ego_reconstruction import assets
+    from roboworld100.data.ego_reconstruction.mcap_io import InferenceCaptureReader
+
+    monkeypatch.setattr(assets, "PROJECT_ROOT", model_tmpdir)
+    manifest = model_tmpdir / "assets.json"
+    weight = model_tmpdir / "model"
+    weight.write_bytes(b"good")
+    digest = hashlib.sha256(b"good").hexdigest()
+    manifest.write_text(
+        json.dumps({"assets": [dict(name="test", path="model", size=4, sha256=digest)]})
+    )
+    assert assets.verify_assets(manifest_path=manifest) == []
+    weight.write_bytes(b"fake")
+    assert "sha256" in assets.verify_assets(manifest_path=manifest)[0]
+    reader = InferenceCaptureReader(model_tmpdir / "sample.mcap")
+    with pytest.raises(PermissionError):
+        list(reader.iter_raw(["/robot0/handtracking/left"]))
+    with pytest.raises(ValueError):
+        list(reader.iter_raw(["/robot0/sensor/camera6/compressed"]))
+
+
+def test_ego_streaming_export_preserves_gaps_and_terminal_actions(model_tmpdir, monkeypatch):
+    from unittest.mock import Mock
+
+    from roboworld100.data.ego_reconstruction import capture, lerobot_io
+    from roboworld100.data.ego_reconstruction.action_representation import (
+        build_action_representation_from_arrays,
+    )
+
+    n = 7
+    joints = np.zeros((n, 2, 21, 3))
+    joints[..., 0] = np.arange(n)[:, None, None]
+    rep = build_action_representation_from_arrays(
+        timestamp_ns=np.array([0, 50, 100, 150, 200, 301, 350]) * 1_000_000,
+        transform_world_ego=np.tile(np.eye(4), (n, 1, 1)),
+        synchronized_vio=np.ones(n, bool),
+        hand_valid=np.ones((n, 2), bool),
+        hand_root_position_world=joints[:, :, 0],
+        hand_root_rotation_world=np.tile(np.eye(3), (n, 2, 1, 1)),
+        hand_joints_world=joints,
+        max_transition_delta_ns=100_000_000,
+    )
+    path = model_tmpdir / "actions.npz"
+    runs = capture._save_action_arrays(path, rep, np.arange(n) != 2)
+    assert [r.tolist() for r in runs] == [[0, 1], [3, 4], [5, 6]]
+    with np.load(path) as payload:
+        np.testing.assert_array_equal(payload["action_source_index"], [0, 3, 5])
+    images = {i: np.full((4, 6, 3), i, np.uint8) for i in range(6)}
+    stream = ((i, images) for i in range(n))
+    monkeypatch.setattr(capture, "iter_synchronized_frames", lambda *_: stream)
+    factory = Mock()
+    monkeypatch.setattr(lerobot_io, "_load_lerobot_dataset_class", lambda: factory)
+    dataset = lerobot_io.export_lerobot_episodes(
+        capture._lerobot_episodes(None, None, rep, runs), model_tmpdir / "dataset", fps=15
+    )
+    assert dataset.save_episode.call_count == 3
+    dataset.finalize.assert_called_once()
+    frames = [call.args[0] for call in dataset.add_frame.call_args_list]
+    assert [f["action"][9] for f in frames] == [1, 0] * 3
+    assert all((f["observation.images.main"] == 2).all() for f in frames)

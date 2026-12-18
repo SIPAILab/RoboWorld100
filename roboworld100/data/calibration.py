@@ -16,7 +16,7 @@ def raw_gripper(values):
 
 def calibrate_gripper(values, closed_value, open_value):
     span = open_value - closed_value
-    if not np.isfinite([closed_value, open_value, span]).all() or abs(span) < 1e-8:
+    if not np.isfinite(span) or abs(span) < 1e-8:
         raise ValueError("gripper endpoints must be finite and distinct")
     return np.clip((raw_gripper(values) - closed_value) / span, 0, 1)
 
@@ -41,15 +41,10 @@ class NormalizationStats:
             raise ValueError("stats require nonempty train provenance")
 
     def save(self, path):
-        Path(path).write_text(
-            json.dumps(
-                dict(
-                    split=self.split, count=self.count, q01=self.q01.tolist(), q99=self.q99.tolist()
-                ),
-                indent=2,
-            )
-            + "\n"
+        payload = dict(
+            split=self.split, count=self.count, q01=self.q01.tolist(), q99=self.q99.tolist()
         )
+        Path(path).write_text(json.dumps(payload, indent=2) + "\n")
 
     @classmethod
     def load(cls, path):
@@ -67,8 +62,6 @@ def fit_normalization(episodes):
         if array.ndim != 2 or min(array.shape) < 1 or not np.isfinite(array).all():
             raise ValueError("expected nonempty finite action matrices")
         rows.append(array)
-    if not rows:
-        raise ValueError("no training episodes")
     values = np.concatenate(rows)
     lo, hi = np.quantile(values, [0.01, 0.99], axis=0)
     return NormalizationStats(lo, hi, len(values))

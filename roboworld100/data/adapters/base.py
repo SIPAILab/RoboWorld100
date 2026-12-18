@@ -39,12 +39,12 @@ class PlatformDataAdapter(ABC):
         return VIEW_NAMES[self.platform]
 
     def discover(self, root):
-        from .readers import discover_lerobot
+        from .lerobot import discover_lerobot
 
         return discover_lerobot(Path(root))
 
     def read(self, source, config):
-        from .readers import read_lerobot
+        from .lerobot import read_lerobot
 
         return read_lerobot(source, self)
 

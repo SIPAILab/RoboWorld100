@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tempfile import TemporaryDirectory
 
 from roboworld100.applications.play_ablation.evaluate import paired_bootstrap, verify_cohort
-from roboworld100.applications.play_ablation.protocol import ARMS, TASK_SALTS, Protocol, materialize
-from roboworld100.models.base import RESOURCE_ROOT, manifest, validate_splits, write_json
+from roboworld100.applications.play_ablation.protocol import ARMS, Protocol, materialize
+from roboworld100.models.base import RESOURCE_ROOT, manifest, write_json
 
 
 def main():
@@ -35,8 +35,14 @@ def main():
     config = yaml.safe_load(args.config.read_text())
     protocol = Protocol(**config["protocol"])
     tasks = config["tasks"]
-    if protocol != Protocol() or sorted(tasks) != sorted(TASK_SALTS):
-        parser.error("Expected the fixed two-task matched-budget protocol")
+    if (
+        not tasks
+        or len(set(tasks)) != len(tasks)
+        or any(not task or Path(task).name != task or task == ".." for task in tasks)
+    ):
+        parser.error("Expected unique task directory names")
+    if protocol.window_transitions != 32:
+        parser.error("Cosmos Edge requires 32 transitions per window")
     if args.dry_run:
         print(json.dumps(config))
         return
@@ -54,7 +60,6 @@ def main():
                 arms = {}
                 for arm in ARMS:
                     data = manifest(args.data_root / task / arm, "tianji", {})
-                    validate_splits(data)
                     if len(data["tasks"]) != 1:
                         raise ValueError("Expected one Tianji task per arm manifest")
                     arms[arm] = data["tasks"][0]

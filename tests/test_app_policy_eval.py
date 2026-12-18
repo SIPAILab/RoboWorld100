@@ -11,16 +11,17 @@ import pytest
 from roboworld100.applications.policy_eval.adapter import (
     FRAME_SHAPE,
     compose_tianji_mosaic,
+    horizons,
+    observation_hashes,
     policy_wrist_views,
+    prepare_initial,
 )
-from roboworld100.applications.policy_eval.bridge import horizons, observation_hashes
 from roboworld100.applications.policy_eval.environment import SimulatorEnvironment
 from roboworld100.applications.policy_eval.metrics import (
     binomial_ci,
     success_rate_gap,
     summarize_labels,
 )
-from roboworld100.applications.policy_eval.prepare_initial import prepare_initial
 from roboworld100.applications.policy_eval.runner import rollout
 from roboworld100.applications.policy_eval.validation import EVAL_INDICES, load_cohort, load_initial
 
@@ -82,7 +83,16 @@ def test_shared_initial_cohort_and_rejection_of_future_fields(model_tmpdir):
     )
     path = model_tmpdir / "cohort.json"
     path.write_text(json.dumps(cohort))
-    rows = load_cohort(path, cohort["task"])
+    rows = load_cohort(path, cohort["task"], strict_paper=True)
+    cohort["evaluation"] = cohort["evaluation"][:2]
+    path.write_text(json.dumps(cohort))
+    assert len(load_cohort(path, cohort["task"])) == 2
+    with pytest.raises(ValueError, match="published"):
+        load_cohort(path, cohort["task"], strict_paper=True)
+    for invalid in ([], [rows[0], rows[0]]):
+        path.write_text(json.dumps(dict(cohort, evaluation=invalid)))
+        with pytest.raises(ValueError):
+            load_cohort(path, cohort["task"])
     with pytest.raises(ValueError, match="differs"):
         load_initial(dict(rows[0], state_sha256="different"))
     cohort["training_source_ids"]["play"] = [rows[0]["source_id"]]
@@ -242,7 +252,9 @@ def test_policy_cli(model_tmpdir):
 
 
 @pytest.mark.parametrize("factory_module", ["lerobot.policies.factory", "lerobot.policies"])
-@pytest.mark.parametrize("relative_actions", [None, False, True], ids=["absent", "absolute", "relative"])
+@pytest.mark.parametrize(
+    "relative_actions", [None, False, True], ids=["absent", "absolute", "relative"]
+)
 def test_pi05_policy_compatibility(monkeypatch, factory_module, relative_actions):
     import torch
 
@@ -250,7 +262,8 @@ def test_pi05_policy_compatibility(monkeypatch, factory_module, relative_actions
     from roboworld100.applications.policy_eval.policy_worker import Pi05Policy
 
     config = SimpleNamespace(
-        chunk_size=50, max_action_dim=32,
+        chunk_size=50,
+        max_action_dim=32,
         input_features=["observation.images.left_wrist", "observation.images.right_wrist"],
     )
     if relative_actions is not None:

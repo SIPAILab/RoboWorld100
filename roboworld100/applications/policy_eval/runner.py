@@ -14,15 +14,15 @@ import numpy as np
 
 from roboworld100.models.base import ROOT, write_json
 
-from .adapter import validate_actions
-from .bridge import frame_hash, horizons, observation_hashes
+from .adapter import frame_hash, horizons, observation_hashes, validate_actions
 from .validation import load_cohort, load_initial, verify_paired_initials
 
 
 def rollout(initial, policy, env, prompt, *, seed=42, total_steps=300):
     frame, state = env.reset(*initial)
+    initial_state = state
     policy.reset(seed)
-    frames, states, commands, segments = [frame], [state], [], []
+    frames, commands, segments = [frame], [], []
     for i, horizon in enumerate(horizons(total_steps)):
         fingerprint = observation_hashes(frame, state)
         actions = validate_actions(policy.act(frame.copy(), state.copy(), prompt, horizon), horizon)
@@ -39,8 +39,7 @@ def rollout(initial, policy, env, prompt, *, seed=42, total_steps=300):
         )
         commands.extend(actions)
         frames.extend(generated)
-        states.extend(actions)
-    return np.stack(frames), np.stack(states), np.stack(commands), segments
+    return np.stack(frames), np.stack([initial_state, *commands]), np.stack(commands), segments
 
 
 class RemotePolicy:
@@ -140,14 +139,23 @@ def export_episode(directory, initial, policy, env, prompt, row, plan):
     )
 
 
-def run_pair(plan, play_checkpoint, play_stats, output):
-    """Evaluate both checkpoints against one cohort and compare actual initial receipts."""
+@contextmanager
+def _staged_output(output):
+    """Publish only after every worker and receipt check has succeeded."""
     output = Path(output).resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
-        raise FileExistsError("Choose a new or empty paired rollout directory")
+        raise FileExistsError("Choose a new or empty rollout directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
-        stage = Path(tmp) / "paired"
+        stage = Path(tmp) / "rollouts"
+        stage.mkdir()
+        yield stage
+        stage.replace(output)
+
+
+def run_pair(plan, play_checkpoint, play_stats, output):
+    """Evaluate both checkpoints against one cohort and compare actual initial receipts."""
+    with _staged_output(output) as stage:
         run(plan, stage / "task_centered")
         run(dict(plan, world_checkpoint=play_checkpoint, world_stats=play_stats), stage / "play")
         receipts = {}
@@ -157,7 +165,6 @@ def run_pair(plan, play_checkpoint, play_stats, output):
             ]
         sources = verify_paired_initials(receipts["task_centered"], receipts["play"])
         write_json(stage / "paired_initials.json", dict(task=plan["task"], sources=sources))
-        stage.replace(output)
 
 
 def worker(plan):
@@ -189,14 +196,8 @@ def worker(plan):
 
 
 def run(plan, output):
-    output = Path(output).resolve()
-    if output.exists() and (not output.is_dir() or any(output.iterdir())):
-        raise FileExistsError("Choose a new or empty rollout directory")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output.parent) as tmp:
-        stage = Path(tmp) / "rollouts"
-        stage.mkdir()
-        file = Path(tmp) / "plan.json"
+    with _staged_output(output) as stage:
+        file = stage.parent / "plan.json"
         write_json(file, dict(plan, stage=str(stage)))
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join([str(ROOT), env.get("PYTHONPATH", "")])
@@ -214,7 +215,6 @@ def run(plan, output):
             env=env,
             check=True,
         )
-        stage.replace(output)
 
 
 if __name__ == "__main__":

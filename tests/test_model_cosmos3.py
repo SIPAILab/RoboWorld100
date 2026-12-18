@@ -97,3 +97,111 @@ def test_loss_weight_scales_gradient_and_keeps_padding_graph():
         assert x.grad.item() == 4 * w
     with pytest.raises(ValueError):
         wrapped(None, {"sample_loss_weight": torch.tensor(-1.0)}, 1)
+
+
+def test_shared_sampling_matches_native_order_weights_and_resume():
+    import random
+
+    from roboworld100.models.dreamdojo.data import ExactEpochSampler
+    from roboworld100.models.gigaworld import contracts as giga
+
+    episodes = [{"frames": 35}, {"frames": 39}]
+    tasks = [dict(task_id="a", splits={"training": episodes})]
+    dense = giga.DenseWindowIndex([35, 39])
+    assert contracts.build_index(tasks) == [(0, *dense.lookup(i)[:2]) for i in range(len(dense))]
+    assert contracts.exposure_plan(tasks, world=3, epochs=2)["max_iter"] == 8
+    for rank in range(3):
+        sampler = ExactEpochSampler(10, rank, 3, seed=17, start_step=2)
+        for epoch in range(2):
+            order = list(range(10))
+            random.Random(17 + epoch).shuffle(order)
+            expected = []
+            for batch in range(2 if epoch == 0 else 0, 4):
+                i = batch * 3 + rank
+                weight = 1 if batch < 3 else (3 if rank == 0 else 0)
+                sample = order[i % 10], weight
+                step = 4 * epoch + batch + 1
+                assert contracts.epoch_sample(10, step, rank, 3, 17) == sample
+                assert giga.epoch_sample(10, step, rank, 3, 17) == sample
+                expected.append((*sample, int(weight > 0)))
+            assert list(sampler) == expected
+
+
+def test_custom_cosmos_profile_requires_valid_geometry():
+    task = dict(
+        platform="tianji",
+        action_spec="tianji_bimanual_joint",
+        action_dim=16,
+        domain_name="tianji",
+        fps=10,
+        resolution=[128, 256],
+    )
+    assert contracts.validate_profile(task)["resolution"] == "h128w256"
+    for invalid in ([128, 0], [127, 256], "h128w255", "hbadw0"):
+        with pytest.raises(ValueError):
+            contracts.validate_profile(dict(task, resolution=invalid))
+    with pytest.raises(ValueError):
+        contracts.exposure_plan(
+            [dict(task_id="a", splits={"training": [{"frames": 32}, {"frames": 40}]})]
+        )
+
+
+def test_configure_inference_template_and_custom_epochs(model_tmpdir, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from roboworld100.models.cosmos3 import train
+
+    monkeypatch.chdir(model_tmpdir)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv("IMAGINAIRE_OUTPUT_ROOT", str(model_tmpdir))
+    monkeypatch.setattr(train, "register_config", lambda *args: None)
+    args = SimpleNamespace(model="cosmos3_edge", platform="tianji", output_dir=model_tmpdir)
+    settings = {"assets": {"repo": str(model_tmpdir)}}
+    template = dict(
+        task_id="tianji",
+        platform="tianji",
+        fps=10,
+        resolution=[352, 640],
+        action_dim=16,
+        action_spec="tianji_bimanual_joint",
+        domain_name="tianji",
+        splits={"training": [{"episode_id": "template", "frames": 33}]},
+    )
+    payload = {"tasks": [template]}
+
+    def check_plan(epochs):
+        _, plan = train.configure(args, settings, model_tmpdir / "conditioning.json", payload)
+        assert plan["max_iter"] == plan["epochs"] == epochs
+
+    check_plan(5)
+    settings["epochs"] = {"default": 1, "tianji": 3}
+    check_plan(3)
+    payload["training_epochs"] = 7
+    check_plan(7)
+
+
+def test_prepared_manifest_only_requires_present_splits(model_tmpdir):
+    import json
+
+    from roboworld100.models.base import manifest, validate_splits
+
+    rows = []
+    for name in ("train", "eval"):
+        folder = model_tmpdir / name
+        folder.mkdir()
+        (folder / "metadata.json").write_text(
+            json.dumps(dict(platform="tianji", frames=33, video_shape=[33, 352, 640, 3]))
+        )
+        rows.append(dict(path=name, split=name, source_episode_id=name))
+    (model_tmpdir / "episodes.json").write_text(json.dumps(rows))
+    data = manifest(model_tmpdir, "tianji", {"prompts": {model_tmpdir.name: "Move."}})
+    validate_splits(data)
+    splits = data["tasks"][0]["splits"]
+    assert set(splits) == {"training", "evaluation"}
+    splits["evaluation"][0]["source_id"] = "train"
+    with pytest.raises(ValueError, match="overlap"):
+        validate_splits(data)
+    splits["evaluation"].clear()
+    with pytest.raises(ValueError, match="Empty"):
+        validate_splits(data)

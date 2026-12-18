@@ -1,8 +1,4 @@
-"""Estimated Aloha kinematics candidate, isolated from all existing training runs.
-
-ARX X5 is a geometry hypothesis, not a verified hardware identity. The observed
-joint convention is tested against RGB; raw Cosmos action arrays remain intact.
-"""
+"""Pinned X5 kinematics with separate URDFs and joint conventions."""
 
 import hashlib
 import xml.etree.ElementTree as ET
@@ -12,18 +8,21 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-class CandidateAlohaFK:
-    urdf_sha256 = "b74c5fcf81901767fad33906852ae3400fad739270bd004653110577be11a08d"
-    joint_signs = np.array([1.0, 1.0, -1.0, -1.0, 1.0, 1.0])
+class _X5FK:
+    joint_signs = np.ones(6)
 
     def __init__(self):
-        path = Path(__file__).with_name("vendor") / "arx_x5.urdf"
+        path = Path(__file__).with_name("vendor") / self.urdf
         if hashlib.sha256(path.read_bytes()).hexdigest() != self.urdf_sha256:
-            raise ValueError("pinned candidate URDF changed")
+            raise ValueError("pinned X5 URDF changed")
         tree = ET.parse(path).getroot()
         self.chain = []
+        parent = "base_link"
         for i in range(1, 7):
             joint = tree.find(f"joint[@name='joint{i}']")
+            if joint.find("parent").get("link") != parent:
+                raise ValueError("broken X5 joint chain")
+            parent = joint.find("child").get("link")
             origin = joint.find("origin")
             matrix = np.eye(4)
             matrix[:3, 3] = np.fromstring(origin.get("xyz"), sep=" ")
@@ -32,12 +31,14 @@ class CandidateAlohaFK:
             ).as_matrix()
             axis = np.fromstring(joint.find("axis").get("xyz"), sep=" ")
             self.chain.append((matrix, axis / np.linalg.norm(axis)))
+        if parent != "link6":
+            raise ValueError("expected X5 link6 tip")
 
     def forward(self, values):
-        raw = np.asarray(values, float)
-        if raw.ndim != 2 or raw.shape[1] != 6 or not len(raw) or not np.isfinite(raw).all():
-            raise ValueError("finite nonempty [T,6] raw joint angles required")
-        q = raw * self.joint_signs
+        q = np.asarray(values, float)
+        if q.ndim != 2 or q.shape[1] != 6 or not len(q) or not np.isfinite(q).all():
+            raise ValueError("finite nonempty [T,6] X5 joints required")
+        q = q * self.joint_signs
         transforms = np.tile(np.eye(4), (len(q), 1, 1))
         for i, (origin, axis) in enumerate(self.chain):
             motion = np.tile(np.eye(4), (len(q), 1, 1))
@@ -46,14 +47,35 @@ class CandidateAlohaFK:
         return transforms
 
     def convert_actions(self, actions):
-        raw = np.asarray(actions)
-        if raw.ndim != 2 or raw.shape[1] != 14 or not len(raw) or not np.isfinite(raw).all():
-            raise ValueError("finite nonempty [T,14] unnormalized Cosmos actions required")
+        a = np.asarray(actions)
+        if a.ndim != 2 or a.shape[1] != 14 or not len(a) or not np.isfinite(a).all():
+            raise ValueError("finite nonempty [T,14] original Cosmos X5 actions required")
         return dict(
-            cosmos_actions=raw.copy(),
-            left_link6=self.forward(raw[:, :6]),
-            right_link6=self.forward(raw[:, 7:13]),
-            grippers=raw[:, [6, 13]].copy(),
+            left_link6=self.forward(a[:, :6]),
+            right_link6=self.forward(a[:, 7:13]),
+            grippers=a[:, [6, 13]].copy(),
+        )
+
+
+class SimulatorFK(_X5FK):
+    """RoboDojo X5 in canonical recorded coordinates."""
+
+    urdf = "simulator_x5.urdf"
+    urdf_sha256 = "a31a0d3a957196ea42d216036db2fffdf7678f4f36f65f90a0b69c58daa8d7d0"
+
+
+class CandidateAlohaFK(_X5FK):
+    """Estimated ARX geometry, with unverified hardware identity."""
+
+    urdf = "arx_x5.urdf"
+    urdf_sha256 = "b74c5fcf81901767fad33906852ae3400fad739270bd004653110577be11a08d"
+    joint_signs = np.array([1.0, 1.0, -1.0, -1.0, 1.0, 1.0])
+
+    def convert_actions(self, actions):
+        converted = super().convert_actions(actions)
+        return dict(
+            **converted,
+            cosmos_actions=np.asarray(actions).copy(),
             provenance=dict(
                 status="estimated_candidate",
                 model="arx_x5_candidate",

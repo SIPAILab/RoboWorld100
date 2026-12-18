@@ -119,8 +119,12 @@ def configure(args, settings, manifest, data):
     profile = validate_profile(tasks[0])
     if any(validate_profile(t) != profile for t in tasks):
         raise ValueError("Cosmos multi-task runs require a shared platform profile")
+    epochs = settings.get("epochs", {})
     plan = training_plan(
-        tasks, profile, ego_exposure_plan if args.platform == "ego" else exposure_plan
+        tasks,
+        profile,
+        ego_exposure_plan if args.platform == "ego" else exposure_plan,
+        epochs=data.get("training_epochs", epochs.get(args.platform, epochs.get("default"))),
     )
     register_config(native, plan, profile)
     from tempfile import NamedTemporaryFile

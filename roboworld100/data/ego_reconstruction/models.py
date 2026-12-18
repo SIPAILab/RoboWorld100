@@ -10,36 +10,13 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from .geometry import axis_angle_to_matrix, mirror_left_prediction
+from .geometry import axis_angle_to_matrix, mirror_left_prediction, quaternion_xyzw_to_matrix_batch
 
 FINGERTIP_VERTEX_IDS = np.array([745, 317, 445, 556, 673], dtype=np.int64)
 MANO_TO_21_ORDER = np.array(
     [0, 13, 14, 15, 16, 1, 2, 3, 17, 4, 5, 6, 18, 10, 11, 12, 19, 7, 8, 9, 20],
     dtype=np.int64,
 )
-
-
-def _quaternion_xyzw_to_matrix_batch(quaternions: np.ndarray) -> np.ndarray:
-    """Convert finite, non-zero XYZW quaternions to rotation matrices."""
-    quat = np.asarray(quaternions, dtype=np.float64)
-    norms = np.linalg.norm(quat, axis=-1)
-    if np.any(~np.isfinite(norms)) or np.any(norms <= 1e-8):
-        raise ValueError("pose_encoding quaternions must be finite and non-zero")
-    x, y, z, w = np.moveaxis(quat / norms[..., None], -1, 0)
-    return np.stack(
-        [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y - z * w),
-            2.0 * (x * z + y * w),
-            2.0 * (x * y + z * w),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z - x * w),
-            2.0 * (x * z - y * w),
-            2.0 * (y * z + x * w),
-            1.0 - 2.0 * (x * x + y * y),
-        ],
-        axis=-1,
-    ).reshape(quat.shape[:-1] + (3, 3))
 
 
 def project_mano_joints_to_crops(
@@ -84,7 +61,7 @@ def project_mano_joints_to_crops(
     fov = encoding[:, 7:9]
     if np.any(fov <= 1e-6) or np.any(fov >= np.pi - 1e-6):
         raise ValueError("pose_encoding FOV values must lie strictly between 0 and pi")
-    rotations = _quaternion_xyzw_to_matrix_batch(encoding[:, 3:7])
+    rotations = quaternion_xyzw_to_matrix_batch(encoding[:, 3:7])
     extrinsics = np.broadcast_to(np.eye(4, dtype=np.float64), (len(encoding), 4, 4)).copy()
     extrinsics[:, :3, :3] = rotations
     extrinsics[:, :3, 3] = encoding[:, :3]

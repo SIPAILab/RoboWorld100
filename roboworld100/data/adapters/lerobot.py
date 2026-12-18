@@ -77,6 +77,8 @@ def video_frames(path, start, length, size, *, scale="lanczos"):
                 if len(raw) != w * h * 3:
                     raise ValueError(f"short video read from {path.name}")
                 yield np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3)
+            if process.stdout.read(1):
+                raise ValueError(f"unexpected frame dimensions in {path.name}")
             if process.wait() != 0:
                 raise ValueError(f"video decoder failed for {path.name}")
 

@@ -69,8 +69,7 @@ def read_pair(row, references=None):
             isinstance(row["fps"], bool)
             or fps.ndim
             or fps.dtype.kind not in "iuf"
-            or not np.isfinite(fps)
-            or fps <= 0
+            or not 0 < fps.item() < np.inf
             or fps.item() != row["fps"]
         ):
             raise ValueError("FPS mismatch")
@@ -87,13 +86,13 @@ def read_pair(row, references=None):
                 raise ValueError("Rollout source_id mismatch")
         segments = row.get("segments")
         if "segment_bounds" in archive:
-            raw_bounds = segments_for(len(gt), archive["segment_bounds"].tolist())
-            if segments is not None and raw_bounds != segments_for(len(gt), segments):
+            bounds = segments_for(len(gt), archive["segment_bounds"].tolist())
+            if segments is not None and bounds != segments_for(len(gt), segments):
                 raise ValueError("Manifest and archive segment bounds differ")
-            segments = raw_bounds
-        if row["platform"] == "ego" and segments is None:
+        elif row["platform"] == "ego" and segments is None:
             raise ValueError("Ego rollouts require explicit reconstruction segments")
-        bounds = segments_for(len(gt), segments)
+        else:
+            bounds = segments_for(len(gt), segments)
     hashes = {
         side + "_frames_sha256": frame_hash(frames) for side, frames in (("gt", gt), ("pred", pred))
     }
@@ -169,10 +168,8 @@ def bind_prepared(row, prepared):
         "idm_valid_starts",
         "segment_reset_count",
     ):
-        if k in original:
-            if k in row and row[k] != original[k]:
-                raise ValueError(f"Prepared {k} mismatch for {key}")
-            row[k] = original[k]
+        if k in original and row.setdefault(k, original[k]) != original[k]:
+            raise ValueError(f"Prepared {k} mismatch for {key}")
     row.setdefault("platform", original["platform"])
 
 
@@ -189,7 +186,7 @@ def load_manifest(input_dir, models=(), platform=None):
         if manifest.get("passed") is False:
             raise ValueError(f"Failed rollout manifest {path}")
         for raw in manifest["pairs"]:
-            row = {**raw}
+            row = raw.copy()
             if prepared is not None:
                 bind_prepared(row, prepared)
             task = catalog.get(str(row["task_id"]).zfill(3))
@@ -220,7 +217,7 @@ def load_manifest(input_dir, models=(), platform=None):
             if not row.get("raw_npz"):
                 raise ValueError("Pair manifest row is missing required 'raw_npz' archive path")
             archive = Path(row["raw_npz"])
-            row["raw_npz"] = str(archive if archive.is_absolute() else path.parent / archive)
+            row["raw_npz"] = str(path.parent / archive)
             if "stored_shape" not in row and row.get("source_episode_path"):
                 source = path.parent / row["source_episode_path"]
                 sidecar = source.with_suffix(".video.npy")

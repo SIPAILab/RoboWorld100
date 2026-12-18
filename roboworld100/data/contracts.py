@@ -8,6 +8,7 @@ from .ego_reconstruction.action_representation import build_action_representatio
 __all__ = [
     "model_canvas",
     "validate_episode",
+    "validate_transitions",
     "compose_mosaic",
     "relative_pose_9d",
     "flexiv_relative_tcp",
@@ -43,10 +44,23 @@ MODEL_SIZE = {
 
 def model_canvas(platform, video):
     """Apply the model's bottom/right reflection padding to native prepared RGB."""
+    return resize_canvas(video, *MODEL_SIZE[platform])
+
+
+def _rgb_video(video):
     frames = np.asarray(video)
-    if frames.ndim != 4 or frames.dtype != np.uint8 or frames.shape[-1] != 3:
-        raise ValueError("expected uint8 RGB video")
-    height, width = MODEL_SIZE[platform]
+    if (
+        frames.ndim != 4
+        or frames.shape[-1] != 3
+        or frames.dtype != np.uint8
+        or min(frames.shape) < 1
+    ):
+        raise ValueError("video must contain uint8 RGB frames [T,H,W,3]")
+    return frames
+
+
+def resize_canvas(video, height, width):
+    frames = _rgb_video(video)
     h, w = frames.shape[1:3]
     ratio = min(height / h, width / w, 1.0)
     rh, rw = int(h * ratio + 0.5), int(w * ratio + 0.5)
@@ -72,20 +86,18 @@ def model_canvas(platform, video):
 
 
 def validate_episode(video, actions, timestamps_ns, action_dim):
-    frames, labels, times = map(np.asarray, (video, actions, timestamps_ns))
-    if (
-        frames.ndim != 4
-        or frames.shape[-1] != 3
-        or frames.dtype != np.uint8
-        or min(frames.shape) < 1
-    ):
-        raise ValueError("video must contain uint8 RGB frames [T,H,W,3]")
-    if len(frames) < 2 or labels.shape != (len(frames) - 1, action_dim):
+    validate_transitions(len(_rgb_video(video)), actions, timestamps_ns, action_dim)
+
+
+def validate_transitions(frame_count, actions, timestamps_ns, action_dim):
+    """Validate the action and acquisition timeline independently of image layout."""
+    labels, times = np.asarray(actions), np.asarray(timestamps_ns)
+    if frame_count < 2 or labels.shape != (frame_count - 1, action_dim):
         raise ValueError("each pair of consecutive frames needs one transition action")
     if not np.isfinite(labels).all():
         raise ValueError("actions must be finite")
     if (
-        times.shape != (len(frames),)
+        times.shape != (frame_count,)
         or times.dtype.kind not in "iu"
         or np.any(times[1:] <= times[:-1])
     ):

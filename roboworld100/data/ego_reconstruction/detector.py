@@ -28,16 +28,11 @@ def _load_ultralytics_model(weights: str) -> Any:
     return YOLO(weights)
 
 
-def _class_names(model: Any) -> dict[int, str]:
+def _class_names(model):
     names = model.names
     if isinstance(names, Mapping):
-        try:
-            return {int(class_id): name for class_id, name in names.items()}
-        except (TypeError, ValueError) as exc:
-            raise ValueError("detector class names must be exactly 0=left, 1=right") from exc
-    if isinstance(names, Sequence) and not isinstance(names, (str, bytes)):
-        return dict(enumerate(names))
-    raise ValueError("detector class names must be exactly 0=left, 1=right")
+        return {int(key): name for key, name in names.items()}
+    return dict(enumerate(names))
 
 
 def _to_numpy(value: Any) -> np.ndarray:
@@ -58,16 +53,8 @@ def _result_rows(result: Any) -> np.ndarray:
     xyxy = _to_numpy(boxes.xyxy).reshape(-1, 4)
     confidence = _to_numpy(boxes.conf).reshape(-1)
     class_id = _to_numpy(boxes.cls).reshape(-1)
-    if not (len(xyxy) == len(confidence) == len(class_id)):
-        raise ValueError("Ultralytics result contains inconsistent box arrays")
-
     track_ids = getattr(boxes, "id", None)
-    if track_ids is None:
-        ids = np.full(len(xyxy), np.nan, dtype=np.float64)
-    else:
-        ids = _to_numpy(track_ids).reshape(-1)
-        if len(ids) != len(xyxy):
-            raise ValueError("Ultralytics result contains inconsistent track IDs")
+    ids = np.full(len(xyxy), np.nan) if track_ids is None else _to_numpy(track_ids).reshape(-1)
     return np.column_stack((xyxy, confidence, class_id, ids)).astype(np.float64, copy=False)
 
 
@@ -109,11 +96,7 @@ class SixCameraHandDetector:
         self, camera_name: str, image: Any
     ) -> tuple[BBoxDetection | None, BBoxDetection | None]:
         """Track and select the best left and right hand for one camera frame."""
-        try:
-            model = self._models[camera_name]
-        except KeyError as exc:
-            raise KeyError(f"unknown camera {camera_name!r}") from exc
-
+        model = self._models[camera_name]
         track_kwargs = dict(
             source=image,
             conf=self.conf,
@@ -123,18 +106,4 @@ class SixCameraHandDetector:
         )
         if self.device is not None:
             track_kwargs["device"] = self.device
-        results = model.track(**track_kwargs)
-        iterator = iter(results)
-        result = next(iterator, None)
-        if result is None:
-            rows = np.empty((0, 7), dtype=np.float64)
-        else:
-            rows = _result_rows(result)
-        return select_frame_detections(rows)
-
-
-__all__ = [
-    "CAMERA_NAMES",
-    "DEFAULT_CONFIDENCE",
-    "SixCameraHandDetector",
-]
+        return select_frame_detections(_result_rows(next(iter(model.track(**track_kwargs)), None)))

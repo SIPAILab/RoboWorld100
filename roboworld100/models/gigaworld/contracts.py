@@ -1,66 +1,31 @@
 """Exact dense window exposures, independent of GPU and model libraries."""
 
-import bisect
 import hashlib
 import json
 import math
-import random
-from functools import lru_cache
 
-from ..base import UnsupportedPlatformError
+from ..base import GIGA_NAMES, UnsupportedPlatformError, validate_splits
+from ..sampling import (
+    DenseWindowIndex,
+    dense_starts,
+    epoch_sample,
+    examples_seen,
+    permutation,
+    resolution_pair,
+    steps_per_epoch,
+)
 
-
-class DenseWindowIndex:
-    def __init__(self, lengths, transitions=32):
-        self.transitions = transitions
-        self.ends = []
-        total = 0
-        for length in lengths:
-            if length <= transitions:
-                raise ValueError("episode shorter than one complete window")
-            total += length - transitions
-            self.ends.append(total)
-        if not total:
-            raise ValueError("empty training windows")
-
-    def __len__(self):
-        return self.ends[-1]
-
-    def lookup(self, index):
-        if not 0 <= index < len(self):
-            raise IndexError(index)
-        episode = bisect.bisect_right(self.ends, index)
-        start = index - (self.ends[episode - 1] if episode else 0)
-        return episode, start, start + self.transitions + 1
-
-
-def steps_per_epoch(count, world):
-    if count <= 0 or world <= 0:
-        raise ValueError("positive count and world required")
-    return (count + world - 1) // world
-
-
-@lru_cache(maxsize=2)
-def permutation(count, epoch, seed=20260920):
-    order = list(range(count))
-    random.Random(seed + epoch).shuffle(order)
-    return order
-
-
-def epoch_sample(count, step, rank, world, seed=20260920):
-    if step < 1 or not 0 <= rank < world:
-        raise ValueError("invalid step or rank")
-    epoch, batch = divmod(step - 1, steps_per_epoch(count, world))
-    position = batch * world + rank
-    valid = min(world, count - batch * world)
-    return permutation(count, epoch, seed)[position % count], (
-        world / valid if position < count else 0.0
-    )
-
-
-def examples_seen(count, step, world):
-    epoch, batch = divmod(step, steps_per_epoch(count, world))
-    return epoch * count + min(batch * world, count)
+__all__ = [
+    "DenseWindowIndex",
+    "epoch_sample",
+    "examples_seen",
+    "permutation",
+    "steps_per_epoch",
+    "validate_manifest",
+    "window_key",
+    "estimate_cache_bytes",
+    "validate_initial_history",
+]
 
 
 def validate_manifest(data, platform=None):
@@ -69,41 +34,23 @@ def validate_manifest(data, platform=None):
     ):
         raise UnsupportedPlatformError("GigaWorld-1 does not support Ego")
 
-    if data.get("schema_version") != 1 or data.get("chunk_length") != 32 or data.get("epochs") != 5:
-        raise ValueError("expected schema1, chunk_length32, epochs5")
-    tasks = [
-        t
-        for t in data["tasks"]
-        if t["platform"] != "Ego" and (platform is None or t["platform"] == platform)
-    ]
-    if not tasks or len({t["task_id"] for t in tasks}) != len(tasks):
-        raise ValueError("empty or duplicated task IDs")
+    if data.get("schema_version") != 1 or data.get("chunk_length") != 32:
+        raise ValueError("expected schema 1 and 32 transitions")
+    epochs = data.get("epochs", 5)
+    if type(epochs) is not int or epochs < 1:
+        raise ValueError("expected positive epochs")
+    tasks = [t for t in data["tasks"] if platform is None or t["platform"] == platform]
+    validate_splits({"tasks": tasks}, unique_sources=True)
     for task in tasks:
-        if task["platform"] not in (
-            "ALOHA",
-            "Tianji",
-            "Flexiv",
-            "Finger",
-            "Gripper",
-            "Astribot",
-            "UMI",
-            "Simulator",
-        ):
+        if task["platform"] not in GIGA_NAMES.values():
             raise ValueError("unsupported Giga platform")
         if not isinstance(task["prompt"], str) or not task["prompt"].strip():
             raise ValueError("nonempty task prompt required")
-        h, w = task["resolution"]
-        if h % 16 or w % 16 or min(h, w) <= 0:
-            raise ValueError("resolution must be positive [height,width] multiples of16")
-        rows = task["splits"]["training"]
-        if len(rows) != 100 or len({str(r["source_id"]) for r in rows}) != len(rows):
-            raise ValueError("exactly100 unique training sources per task required")
-        if any(r["frames"] < 33 for r in rows):
-            raise ValueError("training episode shorter than33frames")
-        train_ids = {str(r["source_id"]) for r in rows}
-        for split in ("evaluation", "long_rollout"):
-            if train_ids & {str(r["source_id"]) for r in task["splits"].get(split, [])}:
-                raise ValueError("training/held-out source overlap")
+        if not isinstance(task["resolution"], (tuple, list)):
+            raise ValueError("GigaWorld resolution requires a height and width pair")
+        resolution_pair(task["resolution"])
+        for row in task["splits"]["training"]:
+            dense_starts(row["frames"])
     return tasks
 
 

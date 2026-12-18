@@ -31,14 +31,20 @@ def stage1_inputs(noisy, control):
 
 def runtime_files():
     root = Path(__file__).resolve().parent
-    return {
-        str(p.relative_to(root)): sha(p)
-        for p in sorted(root.rglob("*"))
-        if p.is_file()
-        and p.suffix in (".py", ".urdf", ".json")
-        and p.name != "rollout.py"
-        and "tests" not in p.parts
+    paths = {
+        str(p.relative_to(root)): p
+        for p in root.rglob("*")
+        if p.is_file() and p.suffix in (".py", ".urdf", ".json") and p.name != "rollout.py"
     }
+    # Shared code affects cached windows and the reproducibility of control rendering.
+    paths.update(
+        {
+            "shared/sampling.py": root.parent / "sampling.py",
+            "shared/_flexiv.py": root.parents[1] / "data/_flexiv.py",
+            "shared/contracts.py": root.parents[1] / "data/contracts.py",
+        }
+    )
+    return paths
 
 
 def main(argv=None):
@@ -49,9 +55,7 @@ def main(argv=None):
         "--platform",
         choices=["ALOHA", "Tianji", "Flexiv", "Finger", "Gripper", "Astribot", "UMI", "Simulator"],
     )
-    parser.add_argument(
-        "--epochs", type=int, help="must match device budget: Finger/Gripper2, others5"
-    )
+    parser.add_argument("--epochs", type=int, help="override the platform training budget")
     parser.add_argument("--until", type=int)
     parser.add_argument("--smoke-updates", type=int, default=0)
     parser.add_argument("--capacity-only", action="store_true")
@@ -66,7 +70,9 @@ def main(argv=None):
         (task, row, index) for task in tasks for index, row in enumerate(task["splits"]["training"])
     ]
     windows = DenseWindowIndex([row["frames"] for _, row, _ in episodes])
-    budget = TrainingBudget(platform, len(windows), 8, args.epochs)
+    budget = TrainingBudget(
+        platform, len(windows), 8, args.epochs, source_epochs=data.get("epochs", 5)
+    )
     geometries = [
         (sum(r["frames"] - 32 for r in t["splits"]["training"]), *t["resolution"]) for t in tasks
     ]
@@ -102,7 +108,8 @@ def main(argv=None):
     torch.cuda.set_device(local_rank)
     dist.init_process_group("nccl", timeout=timedelta(hours=2))
     digest = sha(args.manifest)
-    files = runtime_files()
+    paths = runtime_files()
+    files = {name: sha(path) for name, path in paths.items()}
     runtime_sha = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
     if rank == 0:
         if (
@@ -118,7 +125,7 @@ def main(argv=None):
         for name in files:
             dest = output / "_runtime" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(__file__).parent / name, dest)
+            shutil.copyfile(paths[name], dest)
         prepare_statistics(tasks, output, digest, runtime_sha)
     dist.barrier()
     statistics = json.loads((output / "control_stats.json").read_text())
@@ -134,6 +141,8 @@ def main(argv=None):
         raise ValueError("requested update outside device epoch budget")
     start_step = previous["step"] if previous else 0
     if previous:
+        if previous["epochs"] != budget.epochs:
+            raise ValueError("resume epoch budget mismatch")
         if previous["manifest_sha256"] != digest or previous["runtime_sha256"] != runtime_sha:
             raise ValueError("resume manifest/runtime mismatch")
         for field in ("weights", "optimizer"):

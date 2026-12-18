@@ -1,6 +1,5 @@
 """Train the native DreamDojo rectified-flow model with exact tail weights."""
 
-import math
 import os
 from pathlib import Path
 
@@ -44,7 +43,7 @@ def run(args, settings, manifest, data):
         sampler = ExactEpochSampler(
             len(dataset), torch.distributed.get_rank(), torch.distributed.get_world_size()
         )
-        steps = math.ceil(len(dataset) / 8)
+        steps = sampler.steps
         cfg = make_config(
             root,
             args.output_dir,

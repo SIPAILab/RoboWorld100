@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch.utils.data import Dataset, Sampler
 
+from ..sampling import steps_per_epoch
 from .contracts import (
     SEED,
     build_ego_index,
@@ -40,19 +40,13 @@ def read_window(episode, start, width):
     if video_path.is_file() and action_path.is_file():
         video = np.load(video_path, mmap_mode="r", allow_pickle=False)
         actions = np.load(action_path, mmap_mode="r", allow_pickle=False)
-        if len(video) != int(episode["frames"]) or len(actions) < len(video) - 1:
-            raise ValueError(f"manifest/array temporal mismatch: {path}")
-        v = np.array(video[start : start + 33], copy=True)
-        a = np.array(actions[start : start + 32], dtype=np.float32, copy=True)
     else:
         with np.load(path, allow_pickle=False) as arrays:
-            if (
-                len(arrays["video"]) != int(episode["frames"])
-                or len(arrays["actions"]) < len(arrays["video"]) - 1
-            ):
-                raise ValueError(f"manifest/array temporal mismatch: {path}")
-            v = np.array(arrays["video"][start : start + 33], copy=True)
-            a = np.array(arrays["actions"][start : start + 32], dtype=np.float32, copy=True)
+            video, actions = arrays["video"], arrays["actions"]
+    if len(video) != int(episode["frames"]) or len(actions) < len(video) - 1:
+        raise ValueError(f"manifest/array temporal mismatch: {path}")
+    v = np.array(video[start : start + 33], copy=True)
+    a = np.array(actions[start : start + 32], dtype=np.float32, copy=True)
     if v.ndim != 4 or v.shape[0] != 33 or v.shape[-1] != 3 or a.shape != (32, width):
         raise ValueError(
             f"invalid window {path}: video={v.shape}, action={a.shape}, expected33frames/32x{width}"
@@ -68,7 +62,7 @@ class ExactEpochSampler(Sampler):
         self.epoch = 0
 
     def __len__(self):
-        return math.ceil(len(self.dataset) / self.dataset.world_size)
+        return steps_per_epoch(len(self.dataset), self.dataset.world_size)
 
     def __iter__(self):
         world = int(getattr(self.dataset, "shard_world_size", self.dataset.world_size))

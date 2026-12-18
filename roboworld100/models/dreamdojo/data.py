@@ -1,10 +1,8 @@
 """Dense, within-segment windows for native DreamDojo conditioning."""
 
-import bisect
+import argparse
 import hashlib
 import json
-import math
-import random
 from pathlib import Path
 
 import numpy as np
@@ -13,8 +11,8 @@ from torch.utils.data import Dataset, Sampler
 
 from roboworld100.data.contracts import model_canvas
 
-from ..cosmos3.contracts import SEED
-from ..cosmos3.contracts import valid_starts as ego_starts
+from ..sampling import SEED, DenseWindowIndex, dense_starts, epoch_sample, steps_per_epoch
+from ..sampling import valid_starts as ego_starts
 from .config import platform_spec
 
 
@@ -31,7 +29,7 @@ def canvas(platform, frames):
 def valid_starts(row, platform):
     if platform == "ego":
         return ego_starts(row)
-    return range(max(0, row["frames"] - 32))
+    return dense_starts(row["frames"])
 
 
 def normalize_pack(actions, stats, action_slice):
@@ -68,11 +66,9 @@ class DreamDojoWindows(Dataset):
             else torch.load(embeddings, map_location="cpu", weights_only=True)
         )
         self.rows = []
-        self.ends = []
-        self.starts = []
+        episode_starts = []
         self.actions = []
         self.stats = {}
-        self.total = 0
         for task in self.manifest["tasks"]:
             if (
                 task.get("fps") != self.plan["fps"]
@@ -99,7 +95,7 @@ class DreamDojoWindows(Dataset):
                     normalize_pack(a, self.stats[tid], self.plan["native_action_slice"])
                 )
                 starts = valid_starts(row, self.plan["platform"])
-                self.starts.append(starts)
+                episode_starts.append(starts)
                 if self.plan["platform"] == "ego":
                     with np.load(row["episode_path"], allow_pickle=False) as episode:
                         mask = episode.get("transition_valid")
@@ -114,19 +110,15 @@ class DreamDojoWindows(Dataset):
                         or any(not mask[s : s + 32].all() for s in starts)
                     ):
                         raise ValueError("Invalid transition in Ego training window")
-                self.total += len(starts)
-                self.ends.append(self.total)
                 self.rows.append((task, row))
-        if not self.total:
-            raise ValueError("No complete training windows")
+        self.index = DenseWindowIndex(starts=episode_starts)
 
     def __len__(self):
-        return self.total
+        return len(self.index)
 
     def __getitem__(self, key):
         index, weight, valid = key if isinstance(key, tuple) else (key, 1.0, 1)
-        i = bisect.bisect_right(self.ends, index)
-        start = self.starts[i][index - (self.ends[i - 1] if i else 0)]
+        i, start, end = self.index.lookup(index)
         task, row = self.rows[i]
         tid = task["task_id"]
         if row.get("video_memmap_path"):
@@ -136,7 +128,7 @@ class DreamDojoWindows(Dataset):
                 mmap = episode["video"]
         if mmap.shape != (row["frames"], *row["stored_shape"]) or mmap.dtype != np.uint8:
             raise ValueError("Video memmap contract mismatch")
-        video = canvas(self.plan["platform"], np.array(mmap[start : start + 33], copy=True))
+        video = canvas(self.plan["platform"], np.array(mmap[start:end], copy=True))
         emb = self.embeddings[tid]
         return dict(
             video=torch.from_numpy(video).permute(3, 0, 1, 2).contiguous(),
@@ -160,28 +152,92 @@ class ExactEpochSampler(Sampler):
     """Every window once/epoch; padded rank slots have zero loss and zero tokens."""
 
     def __init__(self, size, rank, world, seed=SEED, start_step=0):
-        if world != 8:
-            raise ValueError("Frozen protocol requires eight data-parallel ranks")
+        if not 0 <= rank < world or start_step < 0:
+            raise ValueError("invalid rank or resume step")
         self.size = size
         self.rank = rank
         self.world = world
         self.seed = seed
-        self.steps = math.ceil(size / world)
+        self.steps = steps_per_epoch(size, world)
         self.epoch, self.offset = divmod(start_step, self.steps)
 
     def __len__(self):
         return self.steps - self.offset
 
     def __iter__(self):
-        order = list(range(self.size))
-        random.Random(self.seed + self.epoch).shuffle(order)
-        offset = self.offset
+        first = self.epoch * self.steps + self.offset + 1
         self.offset = 0
         self.epoch += 1
-        for step in range(offset, self.steps):
-            pos = step * self.world + self.rank
-            valid = min(self.world, self.size - step * self.world)
-            if pos < self.size:
-                yield (order[pos], self.world / valid, 1)
-            else:
-                yield (order[pos % self.size], 0.0, 0)
+        for step in range(first, self.epoch * self.steps + 1):
+            index, weight = epoch_sample(self.size, step, self.rank, self.world, self.seed)
+            yield index, weight, int(weight > 0)
+
+
+def prepare(reason_checkpoint, prompts, output):
+    import torch
+    from cosmos_oss.init import init_environment
+    from cosmos_predict2._src.predict2.text_encoders.text_encoder import (
+        TextEncoder,
+        TextEncoderConfig,
+    )
+
+    init_environment()
+    config = TextEncoderConfig(
+        compute_online=True,
+        embedding_concat_strategy="full_concat",
+        ckpt_path=str(reason_checkpoint),
+    )
+    config.model_config.tokenizer.cache_dir = str(reason_checkpoint)
+    encoder = TextEncoder(config)
+    # Native loader is intentionally permissive. Verify the published checkpoint covers the instantiated model.
+    from safetensors import safe_open
+
+    keys = set()
+    for pth in (reason_checkpoint).glob("*.safetensors"):
+        with safe_open(str(pth), framework="pt") as f:
+            keys.update(f.keys())
+    required = {n for n, _ in encoder.model.named_parameters()}
+    missing = sorted(required - keys)
+    if missing:
+        raise RuntimeError("Reason1 checkpoint missing learned parameters: " + str(missing[:20]))
+    original = encoder.model.tokenizer.apply_chat_template
+    lengths = []
+
+    def observed(*a, **kw):
+        out = original(*a, **kw)
+        lengths.append(min(512, len(out["input_ids"])))
+        return out
+
+    encoder.model.tokenizer.apply_chat_template = observed
+    prompts = dict(prompts)
+    prompts["empty"] = ""
+    result = {}
+    for key, prompt in prompts.items():
+        lengths.clear()
+        with torch.inference_mode():
+            embedding = encoder.compute_text_embeddings_online(
+                {"ai_caption": [prompt]}, "ai_caption"
+            )[0].cpu()
+        if embedding.shape != (512, 100352) or not torch.isfinite(embedding).all():
+            raise ValueError("Native text embedding mismatch")
+        mask = torch.arange(512) < lengths[0]
+        result[key] = {"prompt": prompt, "embedding": embedding, "mask": mask}
+        print(
+            json.dumps(
+                {"embedding": key, "shape": list(embedding.shape), "valid_tokens": lengths[0]}
+            ),
+            flush=True,
+        )
+    torch.save(result, output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Cache native Reason1 embeddings for all task prompts"
+    )
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--reason-checkpoint", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    tasks = json.loads(args.manifest.read_text())["tasks"]
+    prepare(args.reason_checkpoint, {t["task_id"]: t["prompt"] for t in tasks}, args.output)

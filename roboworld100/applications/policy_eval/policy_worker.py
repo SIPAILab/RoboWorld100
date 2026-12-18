@@ -7,8 +7,7 @@ import numpy as np
 
 from roboworld100.applications.pi05 import load_pi05_api
 
-from .adapter import policy_wrist_views, validate_actions, validate_frame
-from .bridge import observation_hashes
+from .adapter import observation_hashes, policy_wrist_views, validate_actions, validate_frame
 
 
 class Pi05Policy:

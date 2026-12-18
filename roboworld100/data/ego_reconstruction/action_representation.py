@@ -13,6 +13,8 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from .geometry import invert_rigid, quaternion_xyzw_to_matrix
+
 NUM_HAND_JOINTS = 21
 FINGERTIP_JOINT_INDICES = (4, 8, 12, 16, 20)
 LEFT_HAND_INDEX = 0
@@ -124,59 +126,23 @@ def _matrix_to_quaternion_xyzw(matrix: np.ndarray) -> np.ndarray:
             ]
         )
     else:
-        axis = int(np.argmax(np.diag(rotation)))
-        if axis == 0:
-            scale = 2.0 * np.sqrt(max(1.0 + rotation[0, 0] - rotation[1, 1] - rotation[2, 2], 0.0))
-            quat = np.array(
-                [
-                    0.25 * scale,
-                    (rotation[0, 1] + rotation[1, 0]) / scale,
-                    (rotation[0, 2] + rotation[2, 0]) / scale,
-                    (rotation[2, 1] - rotation[1, 2]) / scale,
-                ]
-            )
-        elif axis == 1:
-            scale = 2.0 * np.sqrt(max(1.0 - rotation[0, 0] + rotation[1, 1] - rotation[2, 2], 0.0))
-            quat = np.array(
-                [
-                    (rotation[0, 1] + rotation[1, 0]) / scale,
-                    0.25 * scale,
-                    (rotation[1, 2] + rotation[2, 1]) / scale,
-                    (rotation[0, 2] - rotation[2, 0]) / scale,
-                ]
-            )
-        else:
-            scale = 2.0 * np.sqrt(max(1.0 - rotation[0, 0] - rotation[1, 1] + rotation[2, 2], 0.0))
-            quat = np.array(
-                [
-                    (rotation[0, 2] + rotation[2, 0]) / scale,
-                    (rotation[1, 2] + rotation[2, 1]) / scale,
-                    0.25 * scale,
-                    (rotation[1, 0] - rotation[0, 1]) / scale,
-                ]
-            )
+        # Use the dominant diagonal to avoid cancellation near a half-turn.
+        i = int(np.argmax(np.diag(rotation)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        x, y, z = np.diag(rotation)
+        diagonal = (1 + x - y - z, 1 - x + y - z, 1 - x - y + z)
+        scale = 2.0 * np.sqrt(max(diagonal[i], 0.0))
+        quat = np.empty(4)
+        quat[i] = 0.25 * scale
+        quat[j] = (rotation[i, j] + rotation[j, i]) / scale
+        quat[k] = (rotation[i, k] + rotation[k, i]) / scale
+        quat[3] = (rotation[k, j] - rotation[j, k]) / scale
     quat /= np.linalg.norm(quat)
     # q and -q encode the same rotation.  A deterministic hemisphere avoids
     # gratuitous sign flips in serialized source columns.
     if quat[3] < 0.0:
         quat = -quat
     return quat
-
-
-def _quaternion_xyzw_to_matrix(quaternion: np.ndarray) -> np.ndarray:
-    x, y, z, w = np.asarray(quaternion, dtype=np.float64)
-    norm = np.linalg.norm([x, y, z, w])
-    if not np.isfinite(norm) or norm <= 1e-12:
-        raise ValueError("quaternion must be finite and nonzero")
-    x, y, z, w = np.array([x, y, z, w]) / norm
-    return np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ],
-        dtype=np.float64,
-    )
 
 
 def _geodesic_rotation_midpoint(first: np.ndarray, second: np.ndarray) -> np.ndarray:
@@ -187,9 +153,7 @@ def _geodesic_rotation_midpoint(first: np.ndarray, second: np.ndarray) -> np.nda
         second_quat = -second_quat
     midpoint = first_quat + second_quat
     norm = np.linalg.norm(midpoint)
-    if norm <= 1e-12:  # Defensive; hemisphere selection makes this unreachable.
-        raise ValueError("rotations have an ambiguous geodesic midpoint")
-    return _quaternion_xyzw_to_matrix(midpoint / norm)
+    return quaternion_xyzw_to_matrix(midpoint / norm)
 
 
 def _pose(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
@@ -199,20 +163,13 @@ def _pose(rotation: np.ndarray, translation: np.ndarray) -> np.ndarray:
     return transform
 
 
-def _invert_rigid(transform: np.ndarray) -> np.ndarray:
-    inverse = np.eye(4, dtype=np.float64)
-    inverse[:3, :3] = transform[:3, :3].T
-    inverse[:3, 3] = -inverse[:3, :3] @ transform[:3, 3]
-    return inverse
-
-
 def _rot6d(rotation: np.ndarray) -> np.ndarray:
     # Cosmos' column convention: complete first column, then second column.
     return rotation[:, :2].T.reshape(6)
 
 
 def _relative_pose_9d(current: np.ndarray, future: np.ndarray) -> np.ndarray:
-    delta = _invert_rigid(current) @ future
+    delta = invert_rigid(current) @ future
     return np.concatenate([delta[:3, 3], _rot6d(delta[:3, :3])])
 
 
@@ -225,19 +182,10 @@ def world_ego_transforms_from_capture(capture_data: Any) -> tuple[np.ndarray, np
     """
     timestamps = np.asarray(capture_data.timeline.timestamp_ns)
     vio_indices = np.asarray(capture_data.timeline.vio_indices)
-    if timestamps.ndim != 1 or vio_indices.shape != timestamps.shape:
-        raise ValueError("capture timeline timestamps and VIO indices must be matching 1D arrays")
-    try:
-        body_camera2 = np.asarray(
-            capture_data.calibrations["camera2"].transform_body_camera, dtype=np.float64
-        )
-        body_camera3 = np.asarray(
-            capture_data.calibrations["camera3"].transform_body_camera, dtype=np.float64
-        )
-    except (KeyError, AttributeError) as exc:
-        raise ValueError("capture_data must provide camera2 and camera3 calibrations") from exc
-    _validate_rigid_transforms(body_camera2, "camera2 transform_body_camera")
-    _validate_rigid_transforms(body_camera3, "camera3 transform_body_camera")
+    body_camera2 = capture_data.calibrations["camera2"].transform_body_camera
+    body_camera3 = capture_data.calibrations["camera3"].transform_body_camera
+    _validate_rigid_transforms(body_camera2, "camera2 extrinsics")
+    _validate_rigid_transforms(body_camera3, "camera3 extrinsics")
 
     synchronized = vio_indices >= 0
     transforms = np.full((len(timestamps), 4, 4), np.nan, dtype=np.float64)
@@ -311,11 +259,8 @@ def build_action_representation_from_arrays(
         & np.isfinite(joints).all(axis=(1, 2, 3))
     )
     source_valid = synchronized & validity.all(axis=1) & hand_finite & world_ego_finite
-    for frame_index in np.flatnonzero(synchronized & world_ego_finite):
-        _validate_rigid_transforms(world_ego[frame_index], "transform_world_ego")
-    valid_hand_rotations = root_rotation[source_valid]
-    if len(valid_hand_rotations):
-        _validate_rotation_matrices(valid_hand_rotations, "hand_root_rotation_world")
+    _validate_rigid_transforms(world_ego[synchronized & world_ego_finite], "transform_world_ego")
+    _validate_rotation_matrices(root_rotation[source_valid], "hand_root_rotation_world")
 
     camera_position = np.full((frame_count, 3), np.nan, dtype=np.float64)
     camera_rotation = np.full((frame_count, 4), np.nan, dtype=np.float64)
@@ -325,7 +270,7 @@ def build_action_representation_from_arrays(
 
     for frame_index in np.flatnonzero(source_valid):
         ego = world_ego[frame_index]
-        ego_inverse = _invert_rigid(ego)
+        ego_inverse = invert_rigid(ego)
         camera_position[frame_index] = ego[:3, 3]
         camera_rotation[frame_index] = _matrix_to_quaternion_xyzw(ego[:3, :3])
         for hand_index in (LEFT_HAND_INDEX, RIGHT_HAND_INDEX):
@@ -344,17 +289,11 @@ def build_action_representation_from_arrays(
             hand_rotations[frame_index, hand_index, :] = source_quaternion
 
     source_index = np.flatnonzero(source_valid).astype(np.int64)
-    candidate_source = source_index[:-1]
-    candidate_target = source_index[1:]
-    pair_valid = candidate_target == candidate_source + 1
+    action_valid = source_valid[:-1] & source_valid[1:]
     if max_transition_delta_ns is not None:
-        pair_valid &= (
-            timestamps[candidate_target] - timestamps[candidate_source] <= max_transition_delta_ns
-        )
-    action_source_index = candidate_source[pair_valid]
-    action_target_index = candidate_target[pair_valid]
-    action_valid = np.zeros(max(frame_count - 1, 0), dtype=bool)
-    action_valid[action_source_index] = True
+        action_valid &= np.diff(timestamps) <= max_transition_delta_ns
+    action_source_index = np.flatnonzero(action_valid)
+    action_target_index = action_source_index + 1
     action = np.empty((len(action_source_index), ACTION_DIM), dtype=np.float64)
     for output_index, (frame_index, future_index) in enumerate(
         zip(action_source_index, action_target_index, strict=True)
@@ -365,30 +304,24 @@ def build_action_representation_from_arrays(
             wrist_world_future = world_ego[future_index] @ wrist_ego[future_index, hand_index]
             blocks.append(_relative_pose_9d(wrist_world_current, wrist_world_future))
             future_tips_ego = hand_positions[future_index, hand_index, FINGERTIP_JOINT_INDICES, :]
-            wrist_future_inverse = _invert_rigid(wrist_ego[future_index, hand_index])
+            wrist_future_inverse = invert_rigid(wrist_ego[future_index, hand_index])
             future_tips_wrist = (
                 future_tips_ego @ wrist_future_inverse[:3, :3].T + wrist_future_inverse[:3, 3]
             )
             blocks.append(future_tips_wrist.reshape(15))
         action[output_index] = np.concatenate(blocks)
 
+    positions = hand_positions.reshape(frame_count, 2, 63).astype(np.float32)
+    rotations = hand_rotations.reshape(frame_count, 2, 84).astype(np.float32)
     return ActionRepresentation(
         timestamp_ns=timestamps.copy(),
         transform_world_ego=world_ego.copy(),
         camera_position=camera_position.astype(np.float32),
         camera_rotation=camera_rotation.astype(np.float32),
-        hand_right_cam=hand_positions[:, RIGHT_HAND_INDEX]
-        .reshape(frame_count, -1)
-        .astype(np.float32),
-        hand_right_cam_rotation=hand_rotations[:, RIGHT_HAND_INDEX]
-        .reshape(frame_count, -1)
-        .astype(np.float32),
-        hand_left_cam=hand_positions[:, LEFT_HAND_INDEX]
-        .reshape(frame_count, -1)
-        .astype(np.float32),
-        hand_left_cam_rotation=hand_rotations[:, LEFT_HAND_INDEX]
-        .reshape(frame_count, -1)
-        .astype(np.float32),
+        hand_right_cam=positions[:, RIGHT_HAND_INDEX],
+        hand_right_cam_rotation=rotations[:, RIGHT_HAND_INDEX],
+        hand_left_cam=positions[:, LEFT_HAND_INDEX],
+        hand_left_cam_rotation=rotations[:, LEFT_HAND_INDEX],
         source_valid=source_valid,
         source_index=source_index,
         action=action.astype(np.float32),
@@ -411,8 +344,6 @@ def build_action_representation(
     if not np.array_equal(capture_timestamps, prediction_timestamps):
         raise ValueError("capture and prediction timestamps must match exactly")
     fully_synchronized = np.asarray(capture_data.timeline.fully_synchronized, dtype=bool)
-    if fully_synchronized.shape != capture_timestamps.shape:
-        raise ValueError("capture timeline fully_synchronized must match timestamps")
     return build_action_representation_from_arrays(
         timestamp_ns=capture_timestamps,
         transform_world_ego=transforms,

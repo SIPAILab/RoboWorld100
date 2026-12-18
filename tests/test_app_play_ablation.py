@@ -137,6 +137,8 @@ def test_paired_bootstrap_by_episode_and_fixed_task():
         for i in range(n)
         for a in ARMS
     ]
+    with pytest.raises(ValueError, match="Empty"):
+        paired_bootstrap(iter(()))
     result = paired_bootstrap(rows[::-1])["evaluation"]
     assert result["wipe_whiteboard"]["ci95"] == [-3, -3]
     assert result["equal_task_mean"] == dict(play_minus_task_centered=2, ci95=[2, 2])
@@ -156,3 +158,33 @@ def test_play_cli(model_tmpdir):
     p = json.loads(cli("--dry-run", "--output-dir", out).stdout)["protocol"]
     assert p == vars(Protocol())
     assert not out.exists()
+
+
+def test_custom_cohorts_keep_matching_and_training_isolation():
+    from roboworld100.applications.play_ablation.evaluate import verify_cohort
+
+    arms = fixture_splits(Protocol(train_episodes=3, eval_episodes=2, long_rollout_episodes=1))
+    crops = matched_crops("custom", arms)
+    assert [len(crops[a]) for a in ARMS] == [3, 3]
+    scores = [
+        dict(row, task="custom", split=split, arm=arm, seed=42, num_steps=20, guidance=1.0)
+        for arm in ARMS
+        for split in ("evaluation", "long_rollout")
+        for row in arms[arm][split]
+    ]
+    verify_cohort(scores, ["custom"])
+    with pytest.raises(ValueError):
+        verify_cohort(scores[:-1], ["custom"])
+    with pytest.raises(ValueError):
+        verify_cohort(scores + scores[:1], ["custom"])
+    for invalid in ([], [arms["play"]["evaluation"][0]] * 2):
+        altered = copy.deepcopy(arms)
+        altered["play"]["evaluation"] = invalid
+        with pytest.raises(ValueError):
+            matched_crops("custom", altered)
+    arms["play"]["training"][0]["source_id"] = "eval/0"
+    with pytest.raises(ValueError, match="overlap"):
+        matched_crops("custom", arms)
+    arms["play"]["training"].pop(0)
+    with pytest.raises(ValueError, match="equal"):
+        matched_crops("custom", arms)

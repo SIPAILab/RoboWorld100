@@ -7,16 +7,17 @@ from pathlib import Path
 
 import numpy as np
 
+from roboworld100.data._flexiv import absolute_to_relative_action
+
 from .cache import atomic_json
 from .data import actions
-from .kinematics import astribot_codec, flexiv_control, legacy_codec
+from .kinematics import astribot_poses, codec, flexiv_control
 from .kinematics.controls import (
     CandidateControl,
     fit_aloha_stats,
     fit_simulator_stats,
     fit_umi_stats,
 )
-from .kinematics.flexiv_relative_action import absolute_to_relative_action
 from .kinematics.tianji_adapter import control_frame, to_eepose
 
 FROZEN = Path(__file__).resolve().parent / "kinematics"
@@ -82,13 +83,13 @@ def sequence(task, row):
     raw = actions(row, task)
     platform = task["platform"]
     if platform == "Astribot":
-        return astribot_codec.integrate_actions("astribot", raw)
+        return astribot_poses.sequence(raw)
     if platform == "Tianji":
         return to_eepose("tianji", raw, FROZEN / "vendor/tianji_wujihand.urdf")
     if platform == "Flexiv":
         return flexiv_absolute(task, row, raw)
     if platform == "Gripper":
-        return legacy_codec.integrate_actions("gripper", raw)
+        return codec.integrate_actions("gripper", raw)
     return raw
 
 
@@ -129,22 +130,18 @@ def prepare_statistics(tasks, output, manifest_sha, runtime_sha):
         elif platform in ("UMI", "Simulator"):
             fit = fit_umi_stats if platform == "UMI" else fit_simulator_stats
             stats = fit([dict(role="training", actions=a) for a in seqs])
-        elif platform == "Astribot":
-            stats = astribot_codec.fit_stats(seqs)
         elif platform in ("Tianji", "Flexiv"):
             stats = flexiv_control.fit_stats(seqs)
         elif platform == "Finger":
-            stats = legacy_codec.fit_stats(
-                [legacy_codec.integrate_actions("finger", a) for a in seqs]
-            )
+            stats = codec.fit_stats([codec.integrate_actions("finger", a) for a in seqs])
             for row, raw in zip(rows, seqs):
-                CandidateControl("finger", raw, stats, calibration(row))
+                CandidateControl("finger", raw, stats, task["resolution"], calibration(row))
         else:
-            stats = legacy_codec.fit_stats(seqs)
+            stats = codec.fit_stats(seqs)
         result["tasks"][task["task_id"]] = dict(
             adapter=VERSIONS[platform],
             stats=stats,
-            fit_source="selected100trainingepisodes_only",
+            fit_source=f"selected{len(rows)}trainingepisodes_only",
             source_ids=[r["source_id"] for r in rows],
             source_provenance={str(r["source_id"]): source_provenance(task, r) for r in rows},
         )
@@ -169,6 +166,7 @@ class ControlRenderer:
                 task["platform"].lower(),
                 seq,
                 stats,
+                task["resolution"],
                 calibration(row) if task["platform"] == "Finger" else None,
             )
         return seq
@@ -176,21 +174,15 @@ class ControlRenderer:
     def frames(self, task_id, episode_index, start, count=33):
         task = self.tasks[task_id]
         row = task["splits"]["training"][episode_index]
-        indices = legacy_codec.transition_indices(row["frames"] - 1, start, count)
         seq = self.episode(task_id, episode_index)
         if task["platform"] in ("ALOHA", "Finger", "UMI", "Simulator"):
             result = np.stack(list(seq.frames(start, count)))
         else:
             stats = self.statistics[task_id]["stats"]
             h, w = task["resolution"]
-            if task["platform"] == "Gripper":
-                result = np.stack(
-                    [legacy_codec.render_frame(seq, int(i), stats, h, w) for i in indices]
-                )
-            elif task["platform"] == "Astribot":
-                result = np.stack(
-                    [astribot_codec.render_frame(seq, int(i), stats, h, w) for i in indices]
-                )
+            indices = codec.transition_indices(row["frames"] - 1, start, count)
+            if task["platform"] in ("Gripper", "Astribot"):
+                result = np.stack([codec.render_frame(seq, int(i), stats, h, w) for i in indices])
             else:
                 result = np.stack([control_frame(seq[i], stats, h, w) for i in indices])
         if result.shape != (count, *task["resolution"], 3):

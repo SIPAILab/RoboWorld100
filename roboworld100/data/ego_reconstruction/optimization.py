@@ -203,15 +203,12 @@ def fit_world_hand_pose_from_crops(
         raise ValueError("transforms_world_camera must be homogeneous rigid transforms")
     if not np.isfinite(outlier_threshold_px) or outlier_threshold_px <= 0.0:
         raise ValueError("outlier_threshold_px must be positive and finite")
-    if any(not isinstance(crop, VirtualCrop) for crop in crops):
-        raise TypeError("crops must contain VirtualCrop instances")
-    if pixel_valid is None:
-        observed_valid = np.isfinite(pixels).all(axis=-1)
-    else:
-        observed_valid = np.asarray(pixel_valid, dtype=bool).copy()
-        if observed_valid.shape != (view_count, 21):
-            raise ValueError(f"pixel_valid must have shape ({view_count}, 21)")
-        observed_valid &= np.isfinite(pixels).all(axis=-1)
+    observed_valid = np.isfinite(pixels).all(axis=-1)
+    if pixel_valid is not None:
+        mask = np.asarray(pixel_valid, dtype=bool)
+        if mask.shape != observed_valid.shape:
+            raise ValueError(f"pixel_valid must have shape {observed_valid.shape}")
+        observed_valid &= mask
 
     origins, directions, ray_valid = _crop_observations_to_world_rays(
         pixels, observed_valid, crops, transforms

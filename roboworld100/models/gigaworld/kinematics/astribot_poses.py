@@ -6,6 +6,7 @@ optical camera frame. All four torso inputs are revolute joint radians,
 including column 3 misleadingly named 'torso_lift' by the old exporter.
 """
 
+import json
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
@@ -13,7 +14,50 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .frozen_astribot_fk import AstribotFK
+
+class AstribotFK:
+    def __init__(self, model_path=None):
+        path = Path(model_path) if model_path else Path(__file__).with_name("fk_model.json")
+        self.model = json.loads(path.read_text())
+        self.chains = {
+            side: [
+                (np.asarray(j["origin"], dtype=np.float64), j["state_index"], np.asarray(j["axis"]))
+                for j in self.model["chains"][side]
+            ]
+            for side in ["left", "right"]
+        }
+
+    def forward(self, state):
+        q = np.asarray(state, dtype=np.float64)
+        if q.ndim != 2 or q.shape[1] != 25 or not np.isfinite(q).all():
+            raise ValueError("state must be finite [N,25]")
+        n = len(q)
+        base = np.broadcast_to(np.eye(4), (n, 4, 4)).copy()
+        c = np.cos(q[:, 2])
+        s = np.sin(q[:, 2])
+        base[:, 0, 0] = c
+        base[:, 0, 1] = -s
+        base[:, 1, 0] = s
+        base[:, 1, 1] = c
+        base[:, :2, 3] = q[:, :2]
+        poses = []
+        for side in ["left", "right"]:
+            out = base.copy()
+            for origin, index, axis in self.chains[side]:
+                out = out @ origin
+                if index is not None:
+                    # Rodrigues formula, independent of the fitting implementation.
+                    x, y, z = axis
+                    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+                    a = q[:, index]
+                    rot = (
+                        np.eye(3)
+                        + np.sin(a)[:, None, None] * k
+                        + (1 - np.cos(a))[:, None, None] * (k @ k)
+                    )
+                    out[:, :3, :3] = out[:, :3, :3] @ rot
+            poses.append(out)
+        return np.stack(poses, axis=1)
 
 
 @lru_cache(maxsize=1)

@@ -17,10 +17,7 @@ PAIR_FIELDS = (
 )
 
 
-def paired_bootstrap(rows, metric="progress_similarity", *, resamples=10000, seed=42):
-    """One row per (task, split, source_id, arm). Report Play minus Task-centered."""
-    if metric.lower() in {"fid", "fvd", "frame_fid"}:
-        raise ValueError("Distributional metrics have no per-episode bootstrap")
+def _pairs(rows):
     groups = {}
     for row in rows:
         key = row["split"], row["task"], row["source_id"]
@@ -28,13 +25,22 @@ def paired_bootstrap(rows, metric="progress_similarity", *, resamples=10000, see
         if row["arm"] not in ARMS or row["arm"] in pair:
             raise ValueError("Unknown or duplicate arm for paired trajectory")
         pair[row["arm"]] = row
-    if not groups or resamples < 1:
-        raise ValueError("Empty bootstrap cohort or resample count")
+    if not groups:
+        raise ValueError("Empty paired cohort")
+    for key, pair in sorted(groups.items()):
+        if len(pair) != len(ARMS):
+            raise ValueError(f"Incomplete pair for {key[-1]}")
+        yield key, pair[ARMS[0]], pair[ARMS[1]]
+
+
+def paired_bootstrap(rows, metric="progress_similarity", *, resamples=10000, seed=42):
+    """One row per (task, split, source_id, arm). Report Play minus Task-centered."""
+    if metric.lower() in {"fid", "fvd", "frame_fid"}:
+        raise ValueError("Distributional metrics have no per-episode bootstrap")
+    if resamples < 1:
+        raise ValueError("Expected positive bootstrap resample count")
     deltas = {}
-    for (split, task, source), pair in sorted(groups.items()):
-        if set(pair) != set(ARMS):
-            raise ValueError(f"Incomplete pair for {source}")
-        left, right = (pair[a] for a in ARMS)
+    for (split, task, source), left, right in _pairs(rows):
         if any(left[k] != right[k] for k in PAIR_FIELDS):
             raise ValueError(f"Paired inputs differ for {source}")
         delta = right[metric] - left[metric]
@@ -66,25 +72,15 @@ def paired_bootstrap(rows, metric="progress_similarity", *, resamples=10000, see
 
 
 def verify_cohort(rows, tasks, protocol=Protocol()):
-    expected = {
-        (task, split, arm): count
-        for task in tasks
-        for arm in ARMS
-        for split, count in (
-            ("evaluation", protocol.eval_episodes),
-            ("long_rollout", protocol.long_rollout_episodes),
-        )
-    }
-    from collections import Counter
-
-    actual = Counter((r["task"], r["split"], r["arm"]) for r in rows)
-    if actual != expected:
-        raise ValueError(
-            "Scores must cover the complete paired evaluation and long-rollout cohorts"
-        )
-    if any(
-        (r["seed"], r["num_steps"], r["guidance"])
-        != (protocol.inference_seed, protocol.denoising_steps, protocol.guidance)
-        for r in rows
-    ):
-        raise ValueError("Generation settings differ from the matched protocol")
+    settings = protocol.inference_seed, protocol.denoising_steps, protocol.guidance
+    expected = {(task, split) for task in tasks for split in ("evaluation", "long_rollout")}
+    cohorts, seen = set(), set()
+    for (split, task, source), left, right in _pairs(rows):
+        if (task, source) in seen:
+            raise ValueError("Held-out splits overlap")
+        seen.add((task, source))
+        cohorts.add((task, split))
+        if any((r["seed"], r["num_steps"], r["guidance"]) != settings for r in (left, right)):
+            raise ValueError("Generation settings differ from the matched protocol")
+    if cohorts != expected:
+        raise ValueError("Expected paired evaluation and long-rollout scores for every task")

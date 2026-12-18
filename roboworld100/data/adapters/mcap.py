@@ -1,5 +1,7 @@
 """Timestamp alignment and MCAP decoding shared by bimanual DAS devices."""
 
+import hashlib
+import math
 import struct
 from collections import defaultdict
 from pathlib import Path
@@ -8,47 +10,9 @@ import numpy as np
 
 from ..calibration import calibrate_gripper, raw_gripper
 from ..contracts import letterbox, relative_pose_9d, resize
-from ..ego_reconstruction.models import _quaternion_xyzw_to_matrix_batch
+from ..ego_reconstruction.geometry import quaternion_xyzw_to_matrix_batch
+from ..ego_reconstruction.mcap_io import _protobuf_fields as _parse_fields
 from .base import PlatformDataAdapter, Source
-
-
-def _read_varint(buf: memoryview, offset: int) -> tuple[int, int]:
-    value = 0
-    shift = 0
-    while True:
-        byte = int(buf[offset])
-        offset += 1
-        value |= (byte & 0x7F) << shift
-        if not byte & 0x80:
-            return value, offset
-        shift += 7
-
-
-def _parse_fields(data: bytes):
-    buf = memoryview(data)
-    offset = 0
-    while offset < len(buf):
-        key, offset = _read_varint(buf, offset)
-        field = key >> 3
-        wire_type = key & 7
-        if wire_type == 0:
-            value, offset = _read_varint(buf, offset)
-            yield field, wire_type, value
-        elif wire_type == 1:
-            value = buf[offset : offset + 8].tobytes()
-            offset += 8
-            yield field, wire_type, value
-        elif wire_type == 2:
-            size, offset = _read_varint(buf, offset)
-            value = buf[offset : offset + size].tobytes()
-            offset += size
-            yield field, wire_type, value
-        elif wire_type == 5:
-            value = buf[offset : offset + 4].tobytes()
-            offset += 4
-            yield field, wire_type, value
-        else:
-            raise ValueError(f"Unsupported protobuf wire type {wire_type}")
 
 
 def _double(raw: bytes) -> float:
@@ -166,8 +130,6 @@ class DasAdapter(PlatformDataAdapter):
                             value = np.concatenate(value)
                         streams[key].append((message.log_time, value))
         if self.platform == "finger":
-            from ._wrist_calibration import extract
-
             calibration = extract(source.path)
         else:
             calibration = None
@@ -211,7 +173,7 @@ class DasAdapter(PlatformDataAdapter):
             if pose.shape != (n, 7):
                 raise ValueError("DAS poses require aligned xyz + xyzw rows")
             mats = np.tile(np.eye(4), (n, 1, 1))
-            mats[:, :3, :3] = _quaternion_xyzw_to_matrix_batch(pose[:, 3:])
+            mats[:, :3, :3] = quaternion_xyzw_to_matrix_batch(pose[:, 3:])
             mats[:, :3, 3] = pose[:, :3]
             grip = fields.get(f"{side}_gripper")
             if grip is None and self.platform == "gripper":
@@ -225,3 +187,107 @@ class DasAdapter(PlatformDataAdapter):
                 raise ValueError("gripper must provide one scalar per frame")
             arms.extend([relative_pose_9d(mats[:-1], mats[1:]), opening[:-1, None]])
         return np.concatenate(arms, axis=1)
+
+
+TOPICS = tuple(f"/robot{i}/sensor/camera0/camera_info" for i in (1, 2))
+
+
+def normalize_recorded_cameras(messages):
+    cameras = []
+    for topic in TOPICS:
+        if topic not in messages:
+            raise ValueError(f"missing recorded wrist calibration: {topic}")
+        value = messages[topic]
+        data = value["data"]
+        params = [float(x) for x in data.get("D", [])]
+        if (
+            data.get("distortion_model") != "ds"
+            or len(params) != 6
+            or not all(math.isfinite(x) for x in params)
+        ):
+            raise ValueError(f"unsupported recorded calibration: {topic}")
+        cameras.append(
+            dict(
+                topic=topic,
+                model="ds",
+                width=int(data["width"]),
+                height=int(data["height"]),
+                parameters=params,
+                payload_sha256=value["payload_sha256"],
+                schema_sha256=value["schema_sha256"],
+            )
+        )
+    return cameras
+
+
+def _decoder(schema):
+    from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+
+    files = descriptor_pb2.FileDescriptorSet.FromString(schema.data)
+    pool = descriptor_pool.DescriptorPool()
+    remaining = list(files.file)
+    while remaining:
+        later = []
+        for file in remaining:
+            try:
+                pool.AddSerializedFile(file.SerializeToString())
+            except (KeyError, TypeError):
+                later.append(file)
+        if len(later) == len(remaining):
+            raise ValueError("unresolved calibration protobuf dependencies")
+        remaining = later
+    return message_factory.GetMessageClass(pool.FindMessageTypeByName(schema.name))
+
+
+def extract(path):
+    from google.protobuf import json_format
+    from mcap.reader import make_reader
+
+    messages = {}
+    classes = {}
+    with Path(path).open("rb") as stream:
+        for schema, channel, message in make_reader(stream).iter_messages(topics=list(TOPICS)):
+            if channel.topic in messages:
+                continue
+            if schema.encoding != "protobuf":
+                raise ValueError("calibration encoding must be protobuf")
+            key = hashlib.sha256(schema.data).hexdigest()
+            if key not in classes:
+                classes[key] = _decoder(schema)
+            decoded = classes[key].FromString(message.data)
+            messages[channel.topic] = dict(
+                data=json_format.MessageToDict(decoded, preserving_proto_field_name=True),
+                schema_sha256=key,
+                payload_sha256=hashlib.sha256(message.data).hexdigest(),
+                log_time=message.log_time,
+            )
+            if len(messages) == len(TOPICS):
+                break
+    return normalize_recorded_cameras(messages)
+
+
+class GripperAdapter(DasAdapter):
+    platform = "gripper"
+    topics = {
+        "left_image": "/robot0/sensor/camera0/compressed",
+        "right_image": "/robot1/sensor/camera0/compressed",
+        "left_pose": "/robot0/vio/eef_pose",
+        "right_pose": "/robot1/vio/eef_pose",
+        "left_gripper": "/robot0/sensor/magnetic_encoder",
+        "right_gripper": "/robot1/sensor/magnetic_encoder",
+    }
+
+
+class FingerAdapter(DasAdapter):
+    platform = "finger"
+    tolerance_ns = 40_000_000
+    topics = {
+        "cam1_image": "/robot0/sensor/camera1/compressed",
+        "cam4_image": "/robot0/sensor/camera4/compressed",
+        "finger1_image": "/robot1/sensor/camera0/compressed",
+        "finger2_image": "/robot2/sensor/camera0/compressed",
+        "left_pose": "/robot1/finger/eef_pose",
+        "right_pose": "/robot2/finger/eef_pose",
+        "left_gripper": "/robot1/sensor/magnetic_encoder",
+        "right_gripper": "/robot2/sensor/magnetic_encoder",
+    }

@@ -2,8 +2,17 @@
 
 import numpy as np
 
-from .adapter import FRAME_SHAPE, initialized, validate_actions, validate_frame
-from .condition import condition_only_inputs
+from .adapter import FRAME_SHAPE, initial_state, validate_actions, validate_frame
+
+
+def condition_only_inputs(frame, actions):
+    validate_frame(frame)
+    if not 1 <= len(actions) <= 32:
+        raise ValueError("Cosmos accepts 1..32 executed commands")
+    commands = validate_actions(actions, len(actions))
+    video = np.repeat(frame[None], 33, axis=0)
+    padded = np.pad(commands, ((0, 32 - len(commands)), (0, 0)), mode="edge")
+    return video, padded
 
 
 class SimulatorEnvironment:
@@ -14,20 +23,17 @@ class SimulatorEnvironment:
 
     def reset(self, frame, state):
         self.frame = validate_frame(frame).copy()
-        state = np.asarray(state, dtype=np.float32)
-        if state.shape != (16,) or not np.isfinite(state).all() or not initialized(state):
-            raise ValueError("Expected initialized 16D proprioception")
-        self.state = state.copy()
+        self.state = initial_state(state)
         return self.frame.copy(), self.state.copy()
 
     def step(self, actions, seed):
         if self.frame is None:
             raise RuntimeError("Reset the simulator before stepping")
-        commands = validate_actions(actions, len(actions))
-        clip, padded = condition_only_inputs(self.frame, commands)
+        clip, padded = condition_only_inputs(self.frame, actions)
+        final_command = padded[len(actions) - 1].copy()
         predicted = self.generate(clip, padded, seed)
         if predicted.shape != (33, *FRAME_SHAPE) or predicted.dtype != np.uint8:
             raise ValueError("Cosmos must return 33 uint8 RGB frames")
-        generated = predicted[1 : len(commands) + 1].copy()
-        self.frame, self.state = generated[-1].copy(), commands[-1].copy()
+        generated = predicted[1 : len(actions) + 1].copy()
+        self.frame, self.state = generated[-1].copy(), final_command
         return generated, self.state.copy()

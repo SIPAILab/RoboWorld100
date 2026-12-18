@@ -9,8 +9,10 @@ def epochs_for_device(platform):
     )
 
 
-def training_plan(tasks, profile, exposure):
-    plan = exposure(tasks, epochs=epochs_for_device(profile["platform"]))
+def training_plan(tasks, profile, exposure, epochs=None):
+    plan = exposure(
+        tasks, epochs=epochs_for_device(profile["platform"]) if epochs is None else epochs
+    )
     plan["checkpoint_iterations"] = [
         plan["steps_per_epoch"] * epoch for epoch in range(1, plan["epochs"] + 1)
     ]

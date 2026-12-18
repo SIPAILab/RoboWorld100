@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from ..contracts import compose_mosaic
-from ..ego_segments import split_segments
+from ..ego_segments import split_segments, transition_runs
 from .base import PlatformDataAdapter, Source
 
 
@@ -19,15 +19,7 @@ def _source_mapping(capture, table, ids, actions):
         )
     with np.load(paths[0], allow_pickle=False) as z:
         src, dst = z["action_source_index"], z["action_target_index"]
-        if not len(src) or src.shape != dst.shape:
-            raise ValueError("missing Ego transition mapping")
-        boundaries = np.flatnonzero(src[1:] != dst[:-1]) + 1
-        indices = np.concatenate(
-            [
-                np.r_[s[:1], d]
-                for s, d in zip(np.split(src, boundaries), np.split(dst, boundaries), strict=True)
-            ]
-        )
+        indices = np.concatenate(transition_runs(src, dst))
         same = ids[:-1] == ids[1:]
         if (
             len(indices) != len(table)

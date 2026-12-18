@@ -51,25 +51,22 @@ def main(argv=None):
     captures = [root] if root.is_file() else sorted(root.glob("*.mcap"))
     if not captures:
         raise FileNotFoundError(f"no MCAP captures in {root}")
-    from roboworld100.data.ego_reconstruction.capture import build_parser, run
+    from roboworld100.data.ego_reconstruction.capture import run
 
+    allowed = {
+        "input_has_vio",
+        "docker_image",
+        "device",
+        "visualize",
+        "detector",
+        "hggt_checkpoint",
+        "mano_model_dir",
+    }
+    for key in options:
+        if key not in allowed:
+            raise ValueError(f"unknown reconstruction option {key}")
     for capture in captures:
-        native = build_parser().parse_args([str(capture), str(output)])
-        for key, value in options.items():
-            if key not in {
-                "input_has_vio",
-                "docker_image",
-                "device",
-                "visualize",
-                "detector",
-                "hggt_checkpoint",
-                "mano_model_dir",
-            }:
-                raise ValueError(f"unknown reconstruction option {key}")
-            if isinstance(getattr(native, key), Path):
-                value = Path(value).expanduser()
-            setattr(native, key, value)
-        print(json.dumps(run(native), indent=2))
+        print(json.dumps(run(capture, output, **options), indent=2))
 
 
 if __name__ == "__main__":

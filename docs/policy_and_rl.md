@@ -4,7 +4,9 @@ The applications ask three different questions. Does play help at equal training
 
 ## Matched-budget play ablation
 
-Compare Cosmos Edge on Tianji `wipe_whiteboard` and `pour_balls`. Under `--data-root`, `scripts/run_play_ablation.py` expects `<task>/<arm>/manifest.json` for `task_centered` and `play`. Each arm has 100 training recordings and shares the same 20 evaluation and five long-rollout recordings. Rank training episodes by (length, source ID), pair by rank, and take the shorter length. Trim up to seven frames from the longest paired lengths to fill global batches of eight. Choose a contiguous crop per recording using the task, arm, source identity, and crop seed 20261113.
+Compare Cosmos Edge on Tianji `wipe_whiteboard` and `pour_balls`. Under `--data-root`, `scripts/run_play_ablation.py` expects `<task>/<arm>/manifest.json` for `task_centered` and `play`. In the paper, each arm has 100 training recordings and shares the same 20 evaluation and five long-rollout recordings. Rank training episodes by (length, source ID), pair by rank, and take the shorter length. Trim up to seven frames from the longest paired lengths to fill global batches of eight. Choose a contiguous crop per recording using the task, arm, source identity, and crop seed 20261113.
+
+For custom cohorts, both arms need the same nonzero training count and identical held-out sources. Keep training, evaluation, and long-rollout sources disjoint. The manifests determine cohort sizes. The YAML episode counts describe the reference run. Set `epochs` in the ablation protocol to change the matched training duration for both arms.
 
 A crop of L frames yields L−32 stride-one windows. Shuffle using training seed 20260920 and consume each window exactly once per epoch for five epochs, with zero padding slots. Fit one action normalizer to both arms’ training crops. Each arm has the following exposure on the reference recordings.
 
@@ -19,7 +21,7 @@ Supply a new or empty `--output-dir` to materialize the two arm manifests, share
 
 ## Closed-loop $\pi_{0.5}$ success-rate estimation
 
-Hold the policy checkpoint, instruction, and initial RGB/state fixed across simulators. Choose the same held-out Tianji start from a cohort disjoint from all three training sets. The loader verifies the initial pixel and state hashes. The 10 Hz world model sees a 352×640 mosaic of the two eye cameras above the two wrists. The policy sees the wrist crops and 16D proprioception. Use frame 0 when initialized, or frame 1 for the documented whiteboard exception.
+Hold the policy checkpoint, instruction, and initial RGB/state fixed across simulators. Choose the same held-out Tianji start from a cohort disjoint from all three training sets. The loader verifies the initial pixel and state hashes. The 10 Hz world model sees a 352×640 mosaic of the two eye cameras above the two wrists. The policy sees the wrist crops and 16D proprioception. Use the first initialized frame among frames 0 and 1. Pass `strict_paper=True` to [load_cohort](../roboworld100/applications/policy_eval/validation.py) to require the published indices and whiteboard frame exception.
 
 Generate 300 steps in 25-command chunks with 20 denoising steps and guidance 1.0. At each replan, repeat the current mosaic to fill 33 input frames and edge-pad the live commands to 32. Feed the final generated frame and last executed absolute command back to the policy. Only the initialization reads recorded observations. This enforces zero GT-future leakage. [Simulator boundary](../roboworld100/applications/policy_eval/environment.py)
 

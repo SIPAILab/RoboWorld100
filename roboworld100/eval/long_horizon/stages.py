@@ -2,7 +2,6 @@
 
 Positive degradation means worse late-stage performance. Components retain their
 original units; they are never combined into an arbitrary overall stability score.
-Only NumPy is required. See appendix/long_horizon_protocol.tex for the protocol.
 """
 
 from __future__ import annotations
@@ -10,6 +9,18 @@ from __future__ import annotations
 import numpy as np
 
 HIGHER_IS_BETTER = frozenset({"psnr", "ssim", "progress_similarity_score"})
+
+
+def _aligned(*series, minimum=1, dtype=None):
+    arrays = [np.asarray(a, dtype=dtype) for a in series]
+    shape = arrays[0].shape
+    if (
+        len(shape) != 1
+        or shape[0] < minimum
+        or any(a.shape != shape or not np.isfinite(a).all() for a in arrays)
+    ):
+        raise ValueError(f"Expected aligned finite 1-D arrays of length >= {minimum}")
+    return arrays
 
 
 def third_edges(duration: float) -> np.ndarray:
@@ -41,12 +52,10 @@ def progress_stages(times, gt, pred, duration: float) -> dict:
     Interpolate the *absolute errors*, matching the original trapezoid estimator.
     Do not re-query the evaluator using cropped/restarted video prefixes.
     """
-    times, gt, pred = [np.asarray(a, dtype=float) for a in (times, gt, pred)]
-    if times.ndim != 1 or len(times) < 2 or gt.shape != times.shape or pred.shape != times.shape:
-        raise ValueError("Progress requires aligned 1-D curves with at least two points.")
-    if not all(np.isfinite(a).all() for a in (times, gt, pred)) or not (np.diff(times) > 0).all():
-        raise ValueError("Progress timestamps must be finite and strictly increasing.")
-    if (gt < 0).any() or (gt > 1).any() or (pred < 0).any() or (pred > 1).any():
+    times, gt, pred = _aligned(times, gt, pred, minimum=2, dtype=float)
+    if not (np.diff(times) > 0).all():
+        raise ValueError("Progress timestamps must strictly increase")
+    if any(scores.min() < 0 or scores.max() > 1 for scores in (gt, pred)):
         raise ValueError("Progress values must be within [0, 1].")
     if not np.isclose(times[0], 0, atol=1e-9, rtol=0) or not np.isclose(
         times[-1], duration, atol=1e-8, rtol=0
@@ -72,25 +81,15 @@ def progress_stages(times, gt, pred, duration: float) -> dict:
 
 def window_stages(starts, ends, values, frames: int, fps: float) -> dict:
     """Assign original fixed-gap IDM windows by their midpoint; never re-window."""
-    starts, ends, values = [np.asarray(a) for a in (starts, ends, values)]
+    starts, ends, values = _aligned(starts, ends, values)
     if (
-        starts.ndim != 1
-        or ends.shape != starts.shape
-        or values.shape != starts.shape
-        or not len(starts)
-    ):
-        raise ValueError("Windows require aligned nonempty 1-D arrays.")
-    if not all(np.isfinite(a).all() for a in (starts, ends, values)):
-        raise ValueError("Window data must be finite.")
-    if (
-        not np.isfinite(fps)
-        or fps <= 0
+        not 0 < fps < np.inf
         or (starts < 0).any()
         or (ends >= frames).any()
         or (ends <= starts).any()
     ):
         raise ValueError("Invalid window endpoints or FPS.")
-    if (np.diff(starts) <= 0).any():
+    if (starts[1:] <= starts[:-1]).any():
         raise ValueError("Window starts must be strictly increasing.")
     ids = stage_ids((starts + ends) / (2 * fps), (frames - 1) / fps)
     counts = [int(np.sum(ids == i)) for i in range(3)]
@@ -102,24 +101,15 @@ def window_stages(starts, ends, values, frames: int, fps: float) -> dict:
 
 def pixel_stages(frame_mae, frame_mse, frame_ssim=None) -> dict:
     """PSNR uses the MSE of a whole third, not mean per-frame PSNR."""
-    mae, mse = np.asarray(frame_mae, dtype=float), np.asarray(frame_mse, dtype=float)
-    if mae.ndim != 1 or len(mae) < 3 or mse.shape != mae.shape:
-        raise ValueError("Pixel metrics require aligned per-frame arrays.")
-    if (
-        not np.isfinite(mae).all()
-        or not np.isfinite(mse).all()
-        or (mae < 0).any()
-        or (mse < 0).any()
-    ):
-        raise ValueError("Pixel errors must be finite and nonnegative.")
-    ids = stage_ids(np.arange(len(mae)), len(mae) - 1)
-    out = {}
-    arrays = dict(mae=mae, mse=mse)
+    inputs = {"mae": frame_mae, "mse": frame_mse}
     if frame_ssim is not None:
-        ssim = np.asarray(frame_ssim, dtype=float)
-        if ssim.shape != mae.shape or not np.isfinite(ssim).all():
-            raise ValueError("Invalid per-frame SSIM.")
-        arrays["ssim"] = ssim
+        inputs["ssim"] = frame_ssim
+    arrays = dict(zip(inputs, _aligned(*inputs.values(), minimum=3, dtype=float)))
+    if arrays["mae"].min() < 0 or arrays["mse"].min() < 0:
+        raise ValueError("Pixel errors must be nonnegative.")
+    count = len(arrays["mae"])
+    ids = stage_ids(np.arange(count), count - 1)
+    out = {}
     for metric, values in arrays.items():
         stages = [float(values[ids == i].mean()) for i in range(3)]
         out[metric] = dict(stages=stages, degradation=degradation(stages, metric))

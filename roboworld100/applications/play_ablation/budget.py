@@ -1,8 +1,6 @@
 """Index actual source windows and verify full-batch, exact epoch exposure."""
 
-from collections import Counter
-
-from roboworld100.models.cosmos3.contracts import permutation
+from roboworld100.models.sampling import dense_starts, permutation
 
 from .protocol import Protocol
 
@@ -11,7 +9,7 @@ def dense_windows(crops, transitions=32):
     return [
         (crop["source_id"], crop["crop_start"] + offset)
         for crop in crops
-        for offset in range(crop["frames"] - transitions)
+        for offset in dense_starts(crop["frames"], transitions)
     ]
 
 
@@ -31,7 +29,8 @@ def verify_exposure(windows, completed_batches, protocol=Protocol()):
     size = protocol.global_batch
     if len(expected) != len(windows) or not expected or len(expected) % size:
         raise ValueError("Expected unique windows in full global batches")
-    seen = Counter()
+    # Full batches fix the epoch length, so a duplicate necessarily displaces a window.
+    seen = set()
     updates = 0
     for batch in completed_batches:
         if len(batch) != size:
@@ -39,17 +38,18 @@ def verify_exposure(windows, completed_batches, protocol=Protocol()):
         seen.update(map(tuple, batch))
         updates += 1
         if updates % (len(expected) // size) == 0:
-            if seen.keys() != expected or any(n != 1 for n in seen.values()):
+            if seen != expected:
                 raise ValueError("Missing or repeated window within epoch")
             seen.clear()
     if updates * size != protocol.epochs * len(expected) or seen:
         raise ValueError("Incorrect number of completed optimizer steps")
     samples = updates * size
-    frames = len(expected) + protocol.window_transitions * len({ep for ep, _ in expected})
+    episodes = len({ep for ep, _ in expected})
+    frames = len(expected) + protocol.window_transitions * episodes
     return dict(
         unique_windows=len(expected),
         distinct_frames=frames,
-        distinct_transitions=frames - len({ep for ep, _ in expected}),
+        distinct_transitions=frames - episodes,
         updates=updates,
         sample_exposures=samples,
         frame_exposures=samples * (protocol.window_transitions + 1),

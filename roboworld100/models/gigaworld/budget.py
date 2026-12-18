@@ -16,16 +16,15 @@ BUDGET_REVISION = "giga_device_epochs_r2"
 
 
 class TrainingBudget:
-    def __init__(self, platform, windows, world, requested_epochs=None):
+    def __init__(self, platform, windows, world, requested_epochs=None, *, source_epochs=5):
         if platform not in DEVICE_EPOCHS:
             raise ValueError("unsupported Giga budget platform")
         self.platform = platform
         self.windows = windows
-        self.epochs = DEVICE_EPOCHS[platform]
-        if requested_epochs is not None and requested_epochs != self.epochs:
-            raise ValueError(
-                f"{platform} requires exactly {self.epochs} epochs in {BUDGET_REVISION}"
-            )
+        self.source_epochs = source_epochs
+        self.epochs = DEVICE_EPOCHS[platform] if requested_epochs is None else requested_epochs
+        if type(self.epochs) is not int or self.epochs < 1:
+            raise ValueError("expected positive integer epochs")
         self.steps_per_epoch = steps_per_epoch(windows, world)
         self.total_updates = self.epochs * self.steps_per_epoch
 
@@ -35,7 +34,7 @@ class TrainingBudget:
             windows=self.windows,
             train_updates=self.total_updates,
             steps_per_epoch=self.steps_per_epoch,
-            source_manifest_epochs=5,
+            source_manifest_epochs=self.source_epochs,
             budget_revision=BUDGET_REVISION,
         )
 

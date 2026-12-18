@@ -64,6 +64,14 @@ class ModelAdapter:
             if not isinstance(supplied, dict):
                 raise ValueError("model config must be a YAML mapping")
             for key, value in supplied.items():
+                if key == "epochs" and self.package in {"cosmos3", "gigaworld"}:
+                    if (
+                        not isinstance(value, dict)
+                        or "default" not in value
+                        or any(type(n) is not int or n <= 0 for n in value.values())
+                    ):
+                        raise ValueError("epochs requires positive integer counts and a default")
+                    continue
                 if key in default and value != default[key]:
                     raise ValueError(f"{key} disagrees with the benchmark recipe")
                 if key not in default and key not in {"assets", "prompts", "episode_metadata"}:
@@ -115,6 +123,9 @@ class ModelAdapter:
                     "--workers",
                     "1",
                 ]
+            else:
+                epochs = settings["epochs"]
+                av += ["--epochs", str(epochs.get(args.platform, epochs["default"]))]
             module.main(av)
         else:
             module.run(args, settings, file, data)
@@ -163,7 +174,7 @@ def manifest(root, platform, settings):
     for path in paths:
         task_id = path.parent.name
         records = json.loads(path.read_text())
-        splits = {k: [] for k in ("training", "evaluation", "long_rollout")}
+        splits = {}
         for rec in records:
             folder = path.parent / rec["path"]
             meta = json.loads((folder / "metadata.json").read_text())
@@ -195,8 +206,8 @@ def manifest(root, platform, settings):
                     ]
                 row["valid_start_indices32"] = list(range(max(0, row["frames"] - 32)))
                 row["valid_windows32"] = len(row["valid_start_indices32"])
-            splits[split].append(row)
-        if any(splits.values()):
+            splits.setdefault(split, []).append(row)
+        if splits:
             spec, dim, domain = PROFILES[canonical_platform(platform)]
             if task_id not in prompts:
                 raise ValueError(
@@ -221,23 +232,40 @@ def manifest(root, platform, settings):
     return dict(schema_version=1, epochs=5, chunk_length=32, seed=20260920, tasks=tasks)
 
 
-def validate_splits(data):
+def validate_splits(data, *, unique_sources=False):
+    if not data["tasks"]:
+        raise ValueError("Empty task list")
     seen_tasks = set()
     for task in data["tasks"]:
         name = task["task_id"]
         if name in seen_tasks:
             raise ValueError(f"Duplicate task {name}")
         seen_tasks.add(name)
-        source_splits = {}
-        for split, rows in task["splits"].items():
-            episode_ids = set()
-            for row in rows:
-                identity = str(row["source_id"])
-                if source_splits.setdefault(identity, split) != split:
-                    raise ValueError(f"Source {identity} occurs in two splits of {name}")
-                if row["episode_id"] in episode_ids:
-                    raise ValueError(f"Duplicate episode in {name}/{split}")
-                episode_ids.add(row["episode_id"])
+        validate_task_splits(name, task["splits"], unique_sources=unique_sources)
+
+
+def validate_task_splits(name, splits, *, unique_sources=False, required=("training",)):
+    """Segments can share a source within one split, never across splits."""
+    for split in set(required).union(splits):
+        if not splits.get(split):
+            raise ValueError(f"Empty {split} split for {name}")
+    sources = {}
+    for split, rows in splits.items():
+        episode_ids = set()
+        for row in rows:
+            if row.get("source_id") in ("", None):
+                raise ValueError(f"Missing source identity in {name}/{split}")
+            source = str(row["source_id"])
+            if source in sources:
+                if sources[source] != split:
+                    raise ValueError(f"Source overlap between two splits of {name}: {source}")
+                if unique_sources:
+                    raise ValueError(f"Duplicate source in {name}/{split}")
+            sources[source] = split
+            episode = row.get("episode_id", source) if unique_sources else row["episode_id"]
+            if episode in episode_ids:
+                raise ValueError(f"Duplicate episode in {name}/{split}")
+            episode_ids.add(episode)
 
 
 def main(operation):
@@ -288,6 +316,10 @@ def main(operation):
         parser.error("Provide --data-root and --output-dir, and --checkpoint for rollout")
     data = manifest(args.data_root, args.platform, settings)
     validate_splits(data)
+    if operation == "rollout":
+        args.split = "evaluation" if args.split == "eval" else args.split
+        if any(args.split not in task["splits"] for task in data["tasks"]):
+            parser.error(f"Missing held-out split {args.split}")
     output = args.output_dir.resolve()
     paired = operation == "rollout"
     ranks = 1 if paired else 8
@@ -312,5 +344,4 @@ def main(operation):
     args.output_dir = output
     if paired:
         args.checkpoint = args.checkpoint.resolve()
-        args.split = "evaluation" if args.split == "eval" else args.split
     adapter.execute(operation, args, settings, file, data)

@@ -227,18 +227,30 @@ def quaternion_xyzw_to_matrix(quaternion: np.ndarray) -> np.ndarray:
     quat = np.asarray(quaternion, dtype=np.float64)
     if quat.shape != (4,):
         raise ValueError("quaternion must be [x, y, z, w]")
-    norm = float(np.linalg.norm(quat))
-    if norm <= _EPS:
-        raise ValueError("quaternion has zero norm")
-    x, y, z, w = quat / norm
-    return np.array(
+    return quaternion_xyzw_to_matrix_batch(quat, min_norm=_EPS)
+
+
+def quaternion_xyzw_to_matrix_batch(quaternions: np.ndarray, *, min_norm=1e-8) -> np.ndarray:
+    """Convert finite, non-zero XYZW quaternions to rotation matrices."""
+    quat = np.asarray(quaternions, dtype=np.float64)
+    norms = np.linalg.norm(quat, axis=-1)
+    if np.any(~np.isfinite(norms)) or np.any(norms <= min_norm):
+        raise ValueError("pose_encoding quaternions must be finite and non-zero")
+    x, y, z, w = np.moveaxis(quat / norms[..., None], -1, 0)
+    return np.stack(
         [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
         ],
-        dtype=np.float64,
-    )
+        axis=-1,
+    ).reshape(quat.shape[:-1] + (3, 3))
 
 
 def axis_angle_to_matrix(axis_angle: np.ndarray) -> np.ndarray:
@@ -283,10 +295,7 @@ def compose_world_virtual(
     transform_camera_virtual: np.ndarray,
 ) -> np.ndarray:
     """Apply the output contract's exact world/body/camera/virtual chain."""
-    transforms = [transform_world_body, transform_body_camera, transform_camera_virtual]
-    if any(np.asarray(item).shape != (4, 4) for item in transforms):
-        raise ValueError("all transforms must be 4x4")
-    return np.asarray(transforms[0]) @ np.asarray(transforms[1]) @ np.asarray(transforms[2])
+    return transform_world_body @ transform_body_camera @ transform_camera_virtual
 
 
 def invert_rigid(transform: np.ndarray) -> np.ndarray:

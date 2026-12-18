@@ -29,15 +29,13 @@ def assign_splits(episodes, *, seed=20260920, counts=None, pools=None):
         type(n) is not int or n < 0 for n in counts.values()
     ):
         raise ValueError("expected nonnegative counts for train, eval, long_rollout")
-    ids = sorted({source_id(ep) for ep in episodes})
+    remaining = set(map(source_id, episodes))
     if pools is not None:
+        pools = {split: set(map(source_id, rows)) for split, rows in pools.items()}
         assert_disjoint_splits(pools)
-    remaining = set(ids)
     assignment = {}
     for split in DEFAULT_COUNTS:
-        eligible = (
-            remaining if pools is None else remaining.intersection(map(source_id, pools[split]))
-        )
+        eligible = remaining if pools is None else remaining & pools[split]
         if len(eligible) < counts[split]:
             raise ValueError(
                 f"{split} needs {counts[split]} source episodes, found {len(eligible)}"

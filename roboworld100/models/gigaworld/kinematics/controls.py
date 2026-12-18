@@ -10,9 +10,9 @@ from functools import lru_cache
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from . import finger_optical, flexiv_control, legacy_codec
-from .candidate_fk import CandidateAlohaFK
-from .simulator_fk import SimulatorFK
+from . import codec, finger_optical, flexiv_control
+from .tianji_adapter import control_frame
+from .x5 import CandidateAlohaFK, SimulatorFK
 
 VERSIONS = {
     "aloha": "aloha_arx_candidate_custom_control_v2",
@@ -52,11 +52,15 @@ def _dual_poses(converted):
     return np.concatenate(result, axis=1)
 
 
-def fit_aloha_stats(records):
+def _training_actions(records):
     rows = list(records)
     if not rows or any(r.get("role") != "training" for r in rows):
         raise ValueError("only nonempty training records may fit candidate statistics")
-    result = flexiv_control.fit_stats([aloha_poses(r["actions"]) for r in rows])
+    return (r["actions"] for r in rows)
+
+
+def fit_aloha_stats(records):
+    result = flexiv_control.fit_stats([aloha_poses(a) for a in _training_actions(records)])
     result.update(
         adapter_variant=VERSIONS["aloha"],
         fit_source="training_only",
@@ -69,10 +73,7 @@ def fit_aloha_stats(records):
 
 
 def fit_simulator_stats(records):
-    rows = list(records)
-    if not rows or any(r.get("role") != "training" for r in rows):
-        raise ValueError("only nonempty training records may fit candidate statistics")
-    result = flexiv_control.fit_stats([simulator_poses(r["actions"]) for r in rows])
+    result = flexiv_control.fit_stats([simulator_poses(a) for a in _training_actions(records)])
     result.update(
         adapter_variant=VERSIONS["simulator"],
         fit_source="training_only",
@@ -85,46 +86,23 @@ def fit_simulator_stats(records):
     return result
 
 
-def umi_sequence(actions):
-    a = np.asarray(actions, dtype=float)
-    if a.ndim != 2 or a.shape[1] != 10 or not len(a) or not np.isfinite(a).all():
-        raise ValueError("nonempty finite original Cosmos UMI10 actions required")
-    rotations = legacy_codec.rotation_from_6d(a[:, 3:9])
-    current = np.eye(4)
-    poses = np.empty((len(a), 1, 4, 4))
-    for i in range(len(a)):
-        delta = np.eye(4)
-        delta[:3, :3], delta[:3, 3] = rotations[i], a[i, :3]
-        current = current @ delta
-        poses[i, 0] = current
-    return dict(profile="umi", roles=["wrist"], poses=poses, grippers=a[:, 9:10].copy())
-
-
 def fit_umi_stats(records):
-    rows = list(records)
-    if not rows or any(r.get("role") != "training" for r in rows):
-        raise ValueError("only nonempty training records may fit candidate statistics")
-    stats = legacy_codec.fit_stats([umi_sequence(r["actions"]) for r in rows])
+    stats = codec.fit_stats([codec.integrate_actions("umi", a) for a in _training_actions(records)])
     stats.update(adapter_variant=VERSIONS["umi"], fit_source="training_only")
     return stats
 
 
 class CandidateControl:
-    def __init__(self, profile, actions, stats, calibration=None):
+    def __init__(self, profile, actions, stats, resolution, calibration=None):
         if profile not in VERSIONS:
             raise ValueError(
                 "unsupported profile; this adapter handles Aloha, Finger, UMI and Simulator"
             )
         self.profile = profile
         self.version = VERSIONS[profile]
-        self.height, self.width, self.fps = {
-            "aloha": (544, 640, 30),
-            "finger": (528, 640, 15),
-            "umi": (224, 224, 15),
-            "simulator": (544, 640, 25),
-        }[profile]
-        self.raw_actions = np.asarray(actions).copy()
-        self.raw_actions.setflags(write=False)
+        self.height, self.width = resolution
+        self.transitions = len(actions)
+        self.camera_rays = None
         if profile in ("aloha", "simulator"):
             fk_type = CandidateAlohaFK if profile == "aloha" else SimulatorFK
             if stats.get("adapter_variant") != self.version:
@@ -136,17 +114,9 @@ class CandidateControl:
         elif profile == "umi":
             if stats.get("adapter_variant") != self.version or stats.get("profile") != "umi":
                 raise ValueError("UMI statistics variant mismatch")
-            self.sequence = umi_sequence(actions)
+            self.sequence = codec.integrate_actions("umi", actions)
             self.stats = copy.deepcopy(stats)
-            center, scale = np.asarray(stats["center"]), np.asarray(stats["scale"])
-            if (
-                center.shape != (4,)
-                or scale.shape != (4,)
-                or np.any(scale <= 0)
-                or not np.isfinite(center).all()
-                or not np.isfinite(scale).all()
-            ):
-                raise ValueError("invalid UMI normalization")
+            codec.normalization(stats, 4)
         else:
             if calibration is None or len(calibration) != 2:
                 raise ValueError("two ordered recorded Finger camera calibrations required")
@@ -156,10 +126,8 @@ class CandidateControl:
                     raise ValueError("camera order must be robot1, then robot2")
                 if c.get("model") != "ds" or (c.get("width"), c.get("height")) != (1600, 1300):
                     raise ValueError("recorded Finger optical camera model/geometry mismatch")
-            self.calibration = copy.deepcopy(calibration)
             self.sequence, self.stats = finger_optical.prepare(actions, stats)
-            # Fail before training if the supplied camera has invalid rays.
-            for c in self.calibration:
+            self.camera_rays = [
                 finger_optical.ds_rays(
                     self.height * 2 // 5,
                     self.width // 2,
@@ -167,63 +135,22 @@ class CandidateControl:
                     c["width"],
                     tuple(c["parameters"]),
                 )
-
-    def indices(self, start=0, frames=None):
-        # Preserve the accepted existing first-control-repeat convention.
-        return legacy_codec.transition_indices(len(self.raw_actions), start, frames)
+                for c in calibration
+            ]
 
     def frame(self, transition):
-        if not isinstance(transition, (int, np.integer)) or not 0 <= transition < len(
-            self.raw_actions
-        ):
-            raise ValueError("transition outside original action stream")
         if self.profile in ("aloha", "simulator"):
-            import cv2
-
-            raw = flexiv_control.render_frame(self.sequence[transition], self.stats)
-            return cv2.resize(raw, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
-        if self.profile == "umi":
-            values = legacy_codec.scalar_values(self.sequence)[transition]
-            z = (values - np.asarray(self.stats["center"])) / np.asarray(self.stats["scale"])
-            h, w = self.height, self.width
-            rh = h * 2 // 5
-            direction = legacy_codec.rays(rh, w) @ self.sequence["poses"][transition, 0, :3, :3].T
-            frame = np.empty((h, w, 3), dtype=np.uint8)
-            frame[:rh] = np.rint(np.clip((direction + 1) * 127.5, 0, 255)).astype(np.uint8)
-            frame[rh : rh * 2] = legacy_codec.rgb_scalar(np.cross(z[:3], direction))
-            pos_end = rh * 2 + max(4, h // 20)
-            frame[rh * 2 : pos_end] = legacy_codec.rgb_scalar(z[:3])
-            frame[pos_end:] = legacy_codec.rgb_scalar(z[3])
-            return frame
-        return finger_optical.render_frame(
+            return control_frame(self.sequence[transition], self.stats, self.height, self.width)
+        return codec.render_frame(
             self.sequence,
             transition,
             self.stats,
-            "optical_ds",
-            self.calibration,
             self.height,
             self.width,
+            camera_rays=self.camera_rays,
         )
 
     def frames(self, start=0, count=None):
-        """Training passes start/count=33; full rollout omits both arguments."""
-        return (self.frame(int(i)) for i in self.indices(start, count))
-
-    def provenance(self):
-        return dict(
-            profile=self.profile,
-            adapter_variant=self.version,
-            resolution_wh=[self.width, self.height],
-            fps=self.fps,
-            original_actions_unchanged=True,
-            extra_conditioning=[],
-            rgb_control_layout="unchanged custom layout",
-            physical_calibration_claimed=False,
-            first_control="repeat first transition in the requested window",
-            training_frames=33,
-            training_transitions=32,
-            stats_sha256=flexiv_control.stats_digest(self.stats),
-            calibration_sha256=flexiv_control.stats_digest(self.calibration)
-            if self.profile == "finger"
-            else None,
-        )
+        """Training passes start/count=33. Full rollout omits both arguments."""
+        indices = codec.transition_indices(self.transitions, start, count)
+        return (self.frame(int(i)) for i in indices)

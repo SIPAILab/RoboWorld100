@@ -6,11 +6,9 @@ Only absolute commanded action values enter the renderer.
 
 from __future__ import annotations
 
-import hashlib
-import json
-from functools import lru_cache
-
 import numpy as np
+
+from . import codec
 
 VERSION = "flexiv_virtual_rays_position_gripper_v1"
 SCALAR_COLUMNS = [0, 1, 2, 7, 8, 9, 10, 15]
@@ -46,18 +44,6 @@ def fit_stats(training_actions):
     }
 
 
-def stats_digest(stats):
-    return hashlib.sha256(
-        json.dumps(stats, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-
-
-def align_to_rgb(actions):
-    """T RGB rows: frame0 uses a0; frame t>0 uses a[t-1]. Last row action unused."""
-    a = validate_actions(actions)
-    return np.concatenate([a[:1], a[:-1]], axis=0)
-
-
 def quaternion_matrix(q):
     w, x, y, z = np.asarray(q) / np.linalg.norm(q)
     return np.array(
@@ -69,42 +55,16 @@ def quaternion_matrix(q):
     )
 
 
-@lru_cache(maxsize=1)
-def virtual_rays():
-    # Fixed dimensionless pinhole grid, with no claim of physical calibration.
-    y, x = np.mgrid[0:112, 0:320]
-    rays = np.stack([(x - 159.5) / 160, (y - 55.5) / 160, np.ones_like(x)], axis=-1)
-    rays = rays / np.linalg.norm(rays, axis=-1, keepdims=True)
-    rays.setflags(write=False)
-    return rays
-
-
-def _scalar_rgb(z):
-    return np.rint(127.5 * (1 + np.tanh(np.asarray(z) / 2))).astype(np.uint8)
-
-
 def render_frame(action, stats):
     a = validate_actions(np.asarray(action)[None])[0]
     if stats.get("version") != VERSION or stats.get("columns") != SCALAR_COLUMNS:
         raise ValueError("unsupported control stats contract")
-    center, scale = np.asarray(stats["center"]), np.asarray(stats["scale"])
-    if (
-        center.shape != (8,)
-        or scale.shape != (8,)
-        or not np.isfinite(center).all()
-        or not np.isfinite(scale).all()
-        or np.any(scale <= 0)
-    ):
-        raise ValueError("invalid scalar normalization")
+    center, scale = codec.normalization(stats, 8)
     z = (a[SCALAR_COLUMNS] - center) / scale
     out = np.empty((256, 640, 3), dtype=np.uint8)
     for arm in range(2):
         view = out[:, arm * 320 : (arm + 1) * 320]
         origin = z[arm * 4 : arm * 4 + 3]
-        direction = virtual_rays() @ quaternion_matrix(a[arm * 8 + 3 : arm * 8 + 7]).T
-        moment = np.cross(origin, direction)
-        view[:112] = np.rint(np.clip((direction + 1) * 127.5, 0, 255)).astype(np.uint8)
-        view[112:224] = _scalar_rgb(moment)
-        view[224:240] = _scalar_rgb(origin)
-        view[240:256] = _scalar_rgb(z[arm * 4 + 3])
+        direction = codec.rays(112, 320) @ quaternion_matrix(a[arm * 8 + 3 : arm * 8 + 7]).T
+        codec.fill_panel(view, direction, origin, z[arm * 4 + 3], 16)
     return out

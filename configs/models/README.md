@@ -26,6 +26,6 @@ Supply --config with the selected model YAML or a YAML mapping of the following 
 
 Cosmos3 expects the native DCP base, Wan2.2 VAE, and either the Qwen tokenizer directory for Nano or the native Edge tokenizer snapshot. DreamDojo's asset root contains Wan2.1/Wan2.1_VAE.pth and DreamDojo/2B_pretrain/iter_000140000. Prepare its native Reason1 embeddings once per prompt set using the external DreamDojo environment:
 
-    torchrun --standalone --nproc-per-node=1 --module roboworld100.models.dreamdojo.prepare_text --manifest prepared/manifest.json --reason-checkpoint "$REASON_CHECKPOINT" --output "$EMBEDDINGS"
+    torchrun --standalone --nproc-per-node=1 --module roboworld100.models.dreamdojo.data --manifest prepared/manifest.json --reason-checkpoint "$REASON_CHECKPOINT" --output "$EMBEDDINGS"
 
 GigaWorld-1 model and scene point to the Stage-1 Nano Diffusers base and the published scene LoRA/partial-weight directories, respectively. Its final training package includes the control statistics and manifest digest needed for generation. The lossless raw.npz pairs (named per source for GigaWorld) contain RGB uint8 gt and pred arrays on the same frame timeline.

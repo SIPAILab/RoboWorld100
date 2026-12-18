@@ -12,12 +12,58 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import legacy_codec as legacy
-from .finger_geometry import cosmos_camera_deltas, unproject
+from . import codec
 
-VERSION = "finger_wrist_optical_preview_v1"
+VERSION = codec.FINGER_OPTICAL_VERSION
 OPTICAL_TO_FLU = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
-frame_indices = legacy.transition_indices
+
+
+def parameters(values):
+    p = np.asarray(values, dtype=float)
+    if (
+        p.shape != (6,)
+        or not np.isfinite(p).all()
+        or min(p[:2]) <= 0
+        or not -1 < p[4] < 1
+        or not 0 <= p[5] < 1
+    ):
+        raise ValueError("invalid Double Sphere parameters")
+    return p
+
+
+def unproject(pixels, values):
+    fx, fy, cx, cy, xi, a = parameters(values)
+    uv = np.asarray(pixels, dtype=float)
+    mx = (uv[:, 0] - cx) / fx
+    my = (uv[:, 1] - cy) / fy
+    r2 = mx * mx + my * my
+    rad = 1 - (2 * a - 1) * r2
+    valid = (rad > 0) & np.isfinite(uv).all(axis=1)
+    mz = (1 - a * a * r2) / (a * np.sqrt(np.maximum(rad, 0)) + 1 - a)
+    inner = mz * mz + (1 - xi * xi) * r2
+    k = (mz * xi + np.sqrt(np.maximum(inner, 0))) / (mz * mz + r2)
+    rays = np.stack([k * mx, k * my, k * mz - xi], axis=1)
+    valid &= (inner >= 0) & np.isfinite(rays).all(axis=1)
+    rays[~valid] = np.nan
+    return rays, valid
+
+
+def cosmos_camera_deltas(actions):
+    """Candidate: conjugate the existing 20D local-FLU actions into optical axes.
+
+    No absolute anchors, head poses, images, or per-episode calibration inputs.
+    Does not provide relative placement between independently anchored cameras.
+    """
+    a = np.asarray(actions, dtype=float)
+    if a.ndim != 2 or a.shape[1] != 20 or not np.isfinite(a).all():
+        raise ValueError("expected finite Cosmos Finger 20D actions")
+    optical = OPTICAL_TO_FLU
+    out = np.broadcast_to(np.eye(4), (len(a), 2, 4, 4)).copy()
+    for side, offset in enumerate([0, 10]):
+        rotation = codec.rotation_from_6d(a[:, offset + 3 : offset + 9])
+        out[:, side, :3, :3] = optical.T @ rotation @ optical
+        out[:, side, :3, 3] = a[:, offset : offset + 3] @ optical
+    return out, a[:, [9, 19]].copy()
 
 
 def prepare(actions, original_stats):
@@ -25,33 +71,24 @@ def prepare(actions, original_stats):
     deltas, grippers = cosmos_camera_deltas(actions)
     if len(deltas) == 0:
         raise ValueError("at least one transition required")
-    if original_stats.get("version") != legacy.VERSION or original_stats.get("profile") != "finger":
+    if original_stats.get("version") != codec.VERSION or original_stats.get("profile") != "finger":
         raise ValueError("expected original Finger training statistics")
-    center = np.asarray(original_stats["center"], dtype=float)
-    scale = np.asarray(original_stats["scale"], dtype=float)
-    if (
-        center.shape != (8,)
-        or scale.shape != (8,)
-        or not np.isfinite(center).all()
-        or not np.isfinite(scale).all()
-        or np.any(scale <= 0)
-    ):
-        raise ValueError("invalid statistics")
+    center, scale = codec.normalization(original_stats, 8)
     poses = np.empty_like(deltas)
     current = np.broadcast_to(np.eye(4), (2, 4, 4)).copy()
     for t, delta in enumerate(deltas):
         current = current @ delta
         poses[t] = current
     s = deepcopy(original_stats)
-    c = center.copy()
-    v = scale.copy()
+    c = center.astype(float)
+    v = scale.astype(float)
     c[:6] = (center[:6].reshape(2, 3) @ OPTICAL_TO_FLU).ravel()
     v[:6] = (scale[:6].reshape(2, 3) @ np.abs(OPTICAL_TO_FLU)).ravel()
     s.update(
         version=VERSION,
         center=c.tolist(),
         scale=v.tolist(),
-        source_version=legacy.VERSION,
+        source_version=codec.VERSION,
         refit=False,
     )
     # Old min/max are no longer expressed in these axes. They are not used.
@@ -80,40 +117,3 @@ def ds_rays(height, width, source_height, source_width, parameters):
     result = rays.reshape(height, width, 3)
     result.setflags(write=False)
     return result
-
-
-def render_frame(sequence, index, stats, variant, calibration=None, height=528, width=640):
-    """Return action-only RGB control, without captions or source RGB."""
-    if variant not in ("optical", "optical_ds"):
-        raise ValueError("unknown preview variant")
-    if height % 16 or width % 16:
-        raise ValueError("model geometry must be divisible by 16")
-    if stats.get("version") != VERSION or sequence["profile"] != "finger":
-        raise ValueError("candidate statistics/version mismatch")
-    if variant == "optical_ds" and (calibration is None or len(calibration) != 2):
-        raise ValueError("two recorded wrist calibrations required")
-    values = legacy.scalar_values(sequence)[index]
-    z = (values - np.asarray(stats["center"])) / np.asarray(stats["scale"])
-    out = np.zeros((height, width, 3), dtype=np.uint8)
-    rh = height * 2 // 5
-    for e in range(2):
-        left, right = e * (width // 2), (e + 1) * (width // 2)
-        panel = out[:, left:right]
-        if variant == "optical_ds":
-            c = calibration[e]
-            if c["model"] != "ds":
-                raise ValueError("expected Double Sphere camera model")
-            ray = ds_rays(rh, right - left, c["height"], c["width"], tuple(c["parameters"]))
-        else:
-            ray = legacy.rays(rh, right - left)
-        rotation = sequence["poses"][index, e, :3, :3]
-        origin = z[e * 3 : e * 3 + 3]
-        direction = ray @ rotation.T
-        panel[:rh] = np.rint(np.clip((direction + 1) * 127.5, 0, 255)).astype(np.uint8)
-        # Same normalized-position cross-product feature as the old codec.
-        # This is NOT a metric Plucker moment when per-axis scales differ.
-        panel[rh : rh * 2] = legacy.rgb_scalar(np.cross(origin, direction))
-        pos_end = rh * 2 + max(4, height // 20)
-        panel[rh * 2 : pos_end] = legacy.rgb_scalar(origin)
-        panel[pos_end:] = legacy.rgb_scalar(z[6 + e])
-    return out

@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
-import functools
 import math
-import random
 
-SEED = 20260920
-CHUNK_LENGTH = 32
+from ..sampling import (
+    CHUNK_LENGTH,
+    SEED,
+    dense_starts,
+    epoch_sample,
+    permutation,
+    resolution_pair,
+    segments_for,
+    steps_per_epoch,
+    valid_starts,
+)
+
+__all__ = [
+    "CHUNK_LENGTH",
+    "SEED",
+    "epoch_sample",
+    "permutation",
+    "segments_for",
+    "valid_starts",
+    "canonical_platform",
+    "validate_profile",
+    "register_flexiv_domain",
+    "build_index",
+    "build_ego_index",
+    "exposure_plan",
+    "ego_exposure_plan",
+    "segment_window",
+    "pad_actions",
+    "WORLD_SIZE",
+    "PROFILES",
+]
+
+
 WORLD_SIZE = 8
 PROFILES = {
     "astribot": ("astribot_full_body_joint", 25, "astribot"),
@@ -49,14 +78,8 @@ def validate_profile(task):
     fps = float(task["fps"])
     if not math.isfinite(fps) or fps <= 0 or fps != int(fps):
         raise ValueError("Cosmos conditioning FPS must be a positive integer")
-    resolution = task["resolution"]
-    if isinstance(resolution, (tuple, list)) and len(resolution) == 2:
-        h, w = map(int, resolution)
-        if min(h, w) <= 0:
-            raise ValueError("resolution must be positive")
-        resolution = f"h{h}w{w}"
-    if not isinstance(resolution, str) or not resolution.startswith("h") or "w" not in resolution:
-        raise ValueError(f"invalid resolution {resolution}")
+    h, w = resolution_pair(task["resolution"])
+    resolution = f"h{h}w{w}"
     return {
         "platform": platform,
         "action_spec": spec,
@@ -76,47 +99,44 @@ def register_flexiv_domain(ids, widths):
     widths["flexiv"] = 16
 
 
-def build_index(tasks):
-    index = []
-    for task_i, task in enumerate(tasks):
-        for episode_i, episode in enumerate(task["splits"]["training"]):
-            frames = int(episode["frames"])
-            if frames <= CHUNK_LENGTH:
-                raise ValueError(f"episode {episode['episode_id']} has no 32-transition window")
-            index.extend((task_i, episode_i, start) for start in range(frames - CHUNK_LENGTH))
+def _starts(episode):
+    return dense_starts(episode["frames"])
+
+
+def _index(tasks, starts):
+    index = [
+        (task_i, episode_i, start)
+        for task_i, task in enumerate(tasks)
+        for episode_i, episode in enumerate(task["splits"]["training"])
+        for start in starts(episode)
+    ]
     if not index:
         raise ValueError("empty training window index")
     return index
 
 
-@functools.lru_cache(maxsize=2)
-def permutation(count, epoch, seed):
-    order = list(range(count))
-    random.Random(seed + epoch).shuffle(order)
-    return order
+def build_index(tasks):
+    return _index(tasks, _starts)
 
 
-def epoch_sample(count, step, rank, world, seed=SEED):
-    """One-based optimizer step -> window and tail-unbiased loss weight."""
-    if count < 1 or step < 1 or world < 1 or not 0 <= rank < world:
-        raise ValueError("invalid count/step/rank/world")
-    steps = math.ceil(count / world)
-    epoch, batch = divmod(step - 1, steps)
-    position = batch * world + rank
-    valid = min(world, count - batch * world)
-    weight = world / valid if position < count else 0.0
-    return permutation(count, epoch, seed)[position % count], weight
+def build_ego_index(tasks):
+    return _index(tasks, valid_starts)
 
 
-def exposure_plan(tasks, world=WORLD_SIZE, epochs=5):
+def _plan(tasks, world, epochs, starts):
     counts = {
-        task["task_id"]: sum(int(ep["frames"]) - CHUNK_LENGTH for ep in task["splits"]["training"])
-        for task in tasks
+        task["task_id"]: sum(len(starts(ep)) for ep in task["splits"]["training"]) for task in tasks
     }
+    if (
+        len(counts) != len(tasks)
+        or not counts
+        or not all(counts.values())
+        or type(epochs) is not int
+        or epochs < 1
+    ):
+        raise ValueError("expected unique tasks, valid training windows and positive epochs")
     total = sum(counts.values())
-    if total < 1 or any(value < 1 for value in counts.values()):
-        raise ValueError("training requires nonempty valid windows per task")
-    steps = math.ceil(total / world)
+    steps = steps_per_epoch(total, world)
     return {
         "seed": SEED,
         "chunk_length": CHUNK_LENGTH,
@@ -135,84 +155,24 @@ def exposure_plan(tasks, world=WORLD_SIZE, epochs=5):
     }
 
 
-def segments_for(episode):
-    segments = episode.get("segments")
-    if not segments:
-        raise ValueError("Ego episode requires explicit reconstruction segments")
-    cursor = 0
-    for segment in segments:
-        start, end = int(segment["start"]), int(segment["end_exclusive"])
-        if start != cursor or end <= start or int(segment["frames"]) != end - start:
-            raise ValueError(
-                "Ego segments must exactly cover concatenated exported frames in order"
-            )
-        for key in ("source_indices", "source_timestamps_ns"):
-            if len(segment[key]) != end - start:
-                raise ValueError(f"Ego segment {key} length mismatch")
-        cursor = end
-    if cursor != int(episode["frames"]):
-        raise ValueError("Ego segments do not cover all exported frames")
-    return segments
+def exposure_plan(tasks, world=WORLD_SIZE, epochs=5):
+    return _plan(tasks, world, epochs, _starts)
 
 
-def valid_starts(episode):
-    expected = [
-        start
-        for segment in segments_for(episode)
-        for start in range(int(segment["start"]), int(segment["end_exclusive"]) - 32)
-    ]
-    actual = list(map(int, episode["valid_start_indices32"]))
-    if actual != expected or int(episode["valid_windows32"]) != len(expected):
-        raise ValueError(
-            "Ego valid_start_indices32 must enumerate every and only within-segment dense window"
-        )
-    return actual
-
-
-def build_ego_index(tasks):
-    result = []
-    for task_i, task in enumerate(tasks):
-        for episode_i, episode in enumerate(task["splits"]["training"]):
-            result.extend((task_i, episode_i, start) for start in valid_starts(episode))
-    if not result:
-        raise ValueError("Ego training has zero valid within-segment windows")
-    return result
-
-
-def ego_exposure_plan(tasks, world=8, epochs=5):
-    counts = {
-        task["task_id"]: sum(len(valid_starts(ep)) for ep in task["splits"]["training"])
-        for task in tasks
-    }
-    total = sum(counts.values())
-    if any(value == 0 for value in counts.values()):
-        raise ValueError("each Ego task requires valid training windows")
-    steps = math.ceil(total / world)
-    short = sum(
-        int(segment["frames"]) < 33
-        for task in tasks
-        for episode in task["splits"]["training"]
-        for segment in segments_for(episode)
+def ego_exposure_plan(tasks, world=WORLD_SIZE, epochs=5):
+    plan = _plan(tasks, world, epochs, valid_starts)
+    plan.update(
+        training_short_segments_excluded=sum(
+            int(segment["frames"]) <= CHUNK_LENGTH
+            for task in tasks
+            for episode in task["splits"]["training"]
+            for segment in episode["segments"]
+        ),
+        training_sources_preserved=sum(len(t["splits"]["training"]) for t in tasks),
+        canonical_order="manifest task/episode order then valid_start_indices32",
+        discontinuity_policy="no training window crosses a valid reconstruction segment boundary",
     )
-    return {
-        "seed": SEED,
-        "chunk_length": 32,
-        "epochs": epochs,
-        "world_size": world,
-        "microbatch": 1,
-        "grad_accum": 1,
-        "unique_windows_per_task": counts,
-        "unique_windows_per_epoch": total,
-        "steps_per_epoch": steps,
-        "max_iter": steps * epochs,
-        "zero_weight_tail_slots_per_epoch": steps * world - total,
-        "effective_window_exposures": total * epochs,
-        "training_short_segments_excluded": short,
-        "training_sources_preserved": sum(len(t["splits"]["training"]) for t in tasks),
-        "tail_loss_weight": "world/valid_count on valid ranks; zero on padding ranks",
-        "canonical_order": "manifest task/episode order then valid_start_indices32",
-        "discontinuity_policy": "no training window crosses a valid reconstruction segment boundary",
-    }
+    return plan
 
 
 def segment_window(videos, actions, raw_start, segment, action_dim):

@@ -14,9 +14,8 @@ from roboworld100.models.gigaworld.control_adapter import (
     ControlRenderer,
     prepare_statistics,
 )
-from roboworld100.models.gigaworld.kinematics.candidate_fk import CandidateAlohaFK
-from roboworld100.models.gigaworld.kinematics.simulator_fk import SimulatorFK
 from roboworld100.models.gigaworld.kinematics.tianji_adapter import to_eepose
+from roboworld100.models.gigaworld.kinematics.x5 import CandidateAlohaFK, SimulatorFK
 from roboworld100.models.gigaworld.rollout import decoded_frame_count, padded_control_length
 
 
@@ -101,11 +100,11 @@ def test_initial_history_and_atomic_cache(model_tmpdir):
 
 @pytest.mark.parametrize("platform", GIGA_NAMES)
 def test_platform_control_geometry(platform, model_tmpdir):
-    from roboworld100.data.adapters import get_adapter
-    from roboworld100.data.contracts import MODEL_SIZE
-    from roboworld100.models.gigaworld.kinematics.flexiv_relative_action import (
+    from roboworld100.data._flexiv import (
         absolute_to_relative_action,
     )
+    from roboworld100.data.adapters import get_adapter
+    from roboworld100.data.contracts import MODEL_SIZE
 
     n = 5
     width = get_adapter(platform).action_dim
@@ -163,3 +162,45 @@ def test_platform_control_geometry(platform, model_tmpdir):
     clip = ControlRenderer([task], stats).frames("task", 0, 0, count=3)
     assert clip.shape == (3, *MODEL_SIZE[platform], 3) and clip.dtype == np.uint8
     np.testing.assert_array_equal(clip[0], clip[1])
+    custom = dict(task, resolution=[128, 256])
+    small = ControlRenderer([custom], stats).frames("task", 0, 0, count=3)
+    assert small.shape == (3, 128, 256, 3)
+    np.testing.assert_array_equal(small[0], small[1])
+
+
+def test_custom_manifest_and_heldout_assignment():
+    from copy import deepcopy
+
+    from roboworld100.models.gigaworld.rollout import assigned_rows
+
+    splits = {
+        name: [dict(source_id=name, frames=33)]
+        for name in ("training", "evaluation", "long_rollout")
+    }
+    task = dict(
+        task_id="custom", platform="ALOHA", resolution=[544, 640], prompt="Fold.", splits=splits
+    )
+    data = dict(schema_version=1, chunk_length=32, epochs=3, tasks=[task])
+    assert contracts.validate_manifest(data) == [task]
+    assert TrainingBudget("ALOHA", 11, 8, 3).total_updates == 6
+    assert len(assigned_rows([task], 0, workers=1)) == 2
+    for key in splits:
+        for rows in ([], splits[key] * 2, [dict(source_id="other", frames=33)]):
+            bad = deepcopy(data)
+            bad_splits = bad["tasks"][0]["splits"]
+            bad_splits[key] = rows
+            if rows and len(rows) == 1:
+                other = "evaluation" if key == "training" else "training"
+                bad_splits[other][0]["source_id"] = "other"
+            with pytest.raises(ValueError):
+                contracts.validate_manifest(bad)
+    for invalid in (
+        dict(epochs=0),
+        dict(tasks=[task, task]),
+        dict(tasks=[dict(task, resolution=[513, 640])]),
+    ):
+        with pytest.raises(ValueError):
+            contracts.validate_manifest({**data, **invalid})
+    splits["training"][0]["frames"] = 32
+    with pytest.raises(ValueError):
+        contracts.validate_manifest(data)

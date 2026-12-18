@@ -30,12 +30,10 @@ def assigned_rows(tasks, worker, workers=8, split_name=None):
         raise ValueError("worker outside declared worker pool")
     all_rows = []
     for task in tasks:
-        for split, count in [("evaluation", 20), ("long_rollout", 5)]:
-            if split_name and split != split_name:
-                continue
-            rows = task["splits"][split]
-            if len(rows) != count:
-                raise ValueError("exactly20evaluation+5long_rollout per task required")
+        for split in [split_name] if split_name else ("evaluation", "long_rollout"):
+            rows = task["splits"].get(split)
+            if not rows:
+                raise ValueError(f"empty held-out split: {split}")
             all_rows.extend((task, split, row) for row in rows)
     if len({(t["task_id"], str(r["source_id"])) for t, _, r in all_rows}) != len(all_rows):
         raise ValueError("duplicate held-out source identity")
@@ -133,7 +131,7 @@ def main(argv=None):
     renderer_tasks = []
     row_indices = {}
     for task in tasks:
-        held = task["splits"]["evaluation"] + task["splits"]["long_rollout"]
+        held = task["splits"].get("evaluation", []) + task["splits"].get("long_rollout", [])
         renderer_tasks.append(dict(task, splits={"training": held}))
         row_indices.update(
             {(task["task_id"], str(row["source_id"])): index for index, row in enumerate(held)}

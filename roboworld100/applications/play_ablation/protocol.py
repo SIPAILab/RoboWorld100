@@ -6,9 +6,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from roboworld100.models.base import write_json
+from roboworld100.data.contracts import validate_transitions
+from roboworld100.models.base import validate_task_splits, write_json
 
 ARMS = ("task_centered", "play")
+TASK_FIELDS = frozenset(
+    "task_id platform prompt fps resolution action_spec action_dim domain_name viewpoint".split()
+)
 # Preserve the source experiment's crop-seed namespace.
 ARM_SALTS = dict(task_centered="policy", play="regular")
 TASK_SALTS = dict(wipe_whiteboard="20260828_wipe_whiteboard", pour_balls="20260911_pour_balls")
@@ -28,38 +32,41 @@ class Protocol:
     guidance: float = 1.0
     inference_seed: int = 42
 
+    def __post_init__(self):
+        sizes = (self.epochs, self.global_batch, self.window_transitions, self.denoising_steps)
+        if any(type(n) is not int or n < 1 for n in sizes):
+            raise ValueError("Epochs, batch and window sizes must be positive")
 
-def _by_source(rows, count):
-    by_id = {r["source_id"]: r for r in rows}
-    if len(rows) != count or len(by_id) != count:
-        raise ValueError(f"Expected {count} unique episodes")
-    return by_id
+
+def _heldout(splits):
+    return {
+        (split, str(row["source_id"])): (
+            row.get("frames"),
+            row.get("actions_sha256"),
+            row.get("video_sha256"),
+        )
+        for split in ("evaluation", "long_rollout")
+        for row in splits[split]
+    }
 
 
 def matched_crops(task, arms, protocol=Protocol()):
     """Inputs map each arm to training/evaluation/long_rollout manifest rows."""
     if set(arms) != set(ARMS):
         raise ValueError("Both training arms are required")
-    heldout = set()
-    for split, count in (
-        ("evaluation", protocol.eval_episodes),
-        ("long_rollout", protocol.long_rollout_episodes),
-    ):
-        left, right = [_by_source(arms[a][split], count) for a in ARMS]
-        if left.keys() != right.keys() or heldout.intersection(left):
-            raise ValueError("Held-out splits must be shared and disjoint")
-        for source, first in left.items():
-            for key in ("frames", "actions_sha256", "video_sha256"):
-                if first.get(key) != right[source].get(key):
-                    raise ValueError(f"Different paired {key} for {source}")
-        heldout.update(left)
     ranked = {}
     for arm in ARMS:
-        rows = _by_source(arms[arm]["training"], protocol.train_episodes)
-        if heldout.intersection(rows):
-            raise ValueError("Training overlaps held-out trajectories")
-        ranked[arm] = sorted(rows.values(), key=lambda r: (r["frames"], r["source_id"]))
-    lengths = [min(a["frames"], b["frames"]) for a, b in zip(*ranked.values())]
+        splits = arms[arm]
+        validate_task_splits(
+            task, splits, unique_sources=True, required=("training", "evaluation", "long_rollout")
+        )
+        ranked[arm] = sorted(splits["training"], key=lambda r: (r["frames"], r["source_id"]))
+    if _heldout(arms[ARMS[0]]) != _heldout(arms[ARMS[1]]):
+        raise ValueError("Held-out sources, lengths and hashes must be shared")
+    left, right = ranked.values()
+    if len(left) != len(right):
+        raise ValueError("Training arms require equal episode counts")
+    lengths = [min(a["frames"], b["frames"]) for a, b in zip(left, right)]
     width = protocol.window_transitions
     if min(lengths) <= width:
         raise ValueError("Every crop must contain at least one window")
@@ -113,11 +120,8 @@ def materialize(task, manifests, target, protocol=Protocol()):
                     raise ValueError("Source arrays disagree with episode metadata")
                 video = frames[start : start + n]
                 actions = commands[start : start + n - 1].copy()
-                if not np.isfinite(actions).all():
-                    raise ValueError("Nonfinite training actions")
                 timestamps = original["timestamps_ns"][start : start + n]
-                if timestamps.shape != (n,) or np.any(timestamps[1:] <= timestamps[:-1]):
-                    raise ValueError("Training crop requires one increasing timestamp per frame")
+                validate_transitions(n, actions, timestamps, 16)
                 np.savez(folder / filename, video=video, actions=actions, timestamps_ns=timestamps)
             pooled.append(actions)
             training.append(
@@ -130,18 +134,7 @@ def materialize(task, manifests, target, protocol=Protocol()):
             )
         # Both arm manifests reference exactly the same held-out files.
         shared = {s: splits[ARMS[0]][s] for s in ("evaluation", "long_rollout")}
-        fields = (
-            "task_id",
-            "platform",
-            "prompt",
-            "fps",
-            "resolution",
-            "action_spec",
-            "action_dim",
-            "domain_name",
-            "viewpoint",
-        )
-        info = {k: manifests[arm][k] for k in fields if k in manifests[arm]}
+        info = {k: value for k, value in manifests[arm].items() if k in TASK_FIELDS}
         info.update(
             splits=dict(shared, training=training), stats_path="../shared_action_stats.json"
         )
@@ -161,6 +154,7 @@ def materialize(task, manifests, target, protocol=Protocol()):
                 tasks=[info],
                 seed=protocol.training_seed,
                 epochs=protocol.epochs,
+                training_epochs=protocol.epochs,
                 chunk_length=protocol.window_transitions,
             ),
         )

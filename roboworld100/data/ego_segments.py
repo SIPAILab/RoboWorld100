@@ -27,9 +27,9 @@ def split_segments(
     max_gap_ns=100_000_000,
 ):
     times = np.asarray(timestamps_ns)
-    n = len(times)
     if times.ndim != 1 or times.dtype.kind not in "iu" or np.any(times[1:] <= times[:-1]):
         raise ValueError("acquisition timestamps must increase")
+    n = len(times)
     if max_gap_ns <= 0:
         raise ValueError("maximum gap must be positive")
     indices = np.arange(n) if source_indices is None else np.asarray(source_indices)
@@ -44,6 +44,8 @@ def split_segments(
     images, vio, hands = map(np.asarray, (images_valid, vio_valid, hand_valid))
     if images.shape not in ((n,), (n, 6)) or vio.shape != (n,) or hands.shape != (n, 2):
         raise ValueError("validity masks must match the camera/VIO/hand timeline")
+    if n < 2:
+        return []
     valid = vio.astype(bool) & hands.all(axis=1) & images.reshape(n, -1).all(axis=1)
     for field in pose_fields:
         array = np.asarray(field)
@@ -61,4 +63,15 @@ def split_segments(
     return [
         Segment(str(source_episode_id), i, run, indices[run], times[run])
         for i, run in enumerate(run for run in runs if len(run) >= 2)
+    ]
+
+
+def transition_runs(src, dst):
+    """Group aligned action endpoints without bridging missing transitions."""
+    if not len(src) or src.shape != dst.shape:
+        raise ValueError("missing Ego transition mapping")
+    boundaries = np.flatnonzero(src[1:] != dst[:-1]) + 1
+    return [
+        np.r_[starts[:1], ends]
+        for starts, ends in zip(np.split(src, boundaries), np.split(dst, boundaries), strict=True)
     ]

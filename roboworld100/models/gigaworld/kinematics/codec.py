@@ -1,8 +1,7 @@
-"""Cosmos relative actions -> nominal EE trajectories -> lossless RGB controls.
+"""Cosmos action-derived EE trajectories -> lossless virtual-ray controls.
 
-Each trajectory starts at identity in its own initial reference frame. No
-absolute GT pose, future RGB, camera calibration or unseen hand joints enter
-the codec. Panels encode actions; they are not physical camera projections.
+Astribot uses absolute next-state FK; its five panels represent arm, head,
+torso and chassis poses. Panels are encodings, not camera projections.
 """
 
 from functools import lru_cache
@@ -10,11 +9,12 @@ from functools import lru_cache
 import numpy as np
 
 VERSION = "das_relative_ee_control_v1"
-PROFILES = {
-    "gripper": (20, ["left", "right"]),
-    "finger": (20, ["left", "right"]),
-    "ego": (57, ["camera", "right", "left"]),
-}
+ASTRIBOT_VERSION = "astribot_fullbody_ee_control_v1"
+FINGER_OPTICAL_VERSION = "finger_wrist_optical_preview_v1"
+
+
+def _version(profile):
+    return ASTRIBOT_VERSION if profile == "astribot" else VERSION
 
 
 def rotation_from_6d(values):
@@ -33,13 +33,14 @@ def rotation_from_6d(values):
 
 
 def integrate_actions(profile, actions):
-    if profile not in PROFILES:
-        raise ValueError("unsupported device")
-    width, roles = PROFILES[profile]
+    if profile not in ("gripper", "finger", "umi"):
+        raise ValueError(f"Unsupported relative control profile: {profile}")
+    roles = ["wrist"] if profile == "umi" else ["left", "right"]
+    width = 10 * len(roles)
     a = np.asarray(actions, dtype=np.float64)
     if a.ndim != 2 or a.shape[1] != width or len(a) < 1 or not np.isfinite(a).all():
         raise ValueError("nonempty finite raw Cosmos action matrix required")
-    offsets = [0, 9, 33] if profile == "ego" else [0, 10]
+    offsets = range(0, width, 10)
     poses = np.empty((len(a), len(roles), 4, 4), dtype=np.float64)
     for entity, offset in enumerate(offsets):
         rotation = rotation_from_6d(a[:, offset + 3 : offset + 9])
@@ -51,14 +52,7 @@ def integrate_actions(profile, actions):
             # Source convention is inv(T_t) @ T_(t+1), in local coordinates.
             current = current @ delta
             poses[t, entity] = current
-    result = dict(profile=profile, roles=roles, poses=poses)
-    if profile == "ego":
-        result["tips"] = np.stack(
-            [a[:, 18:33].reshape(-1, 5, 3), a[:, 42:57].reshape(-1, 5, 3)], axis=1
-        )
-    else:
-        result["grippers"] = a[:, [9, 19]].copy()
-    return result
+    return dict(profile=profile, roles=roles, poses=poses, grippers=a[:, 9::10].copy())
 
 
 def transition_indices(count, start=0, frames=None):
@@ -70,12 +64,7 @@ def transition_indices(count, start=0, frames=None):
 
 def scalar_values(sequence):
     positions = sequence["poses"][..., :3, 3].reshape(len(sequence["poses"]), -1)
-    extra = (
-        sequence["tips"].reshape(len(positions), -1)
-        if sequence["profile"] == "ego"
-        else sequence["grippers"]
-    )
-    return np.concatenate([positions, extra], axis=1)
+    return np.concatenate([positions, sequence["grippers"]], axis=1)
 
 
 def fit_stats(training_sequences):
@@ -88,7 +77,7 @@ def fit_stats(training_sequences):
     if not np.isfinite(values).all():
         raise ValueError("nonfinite training controls")
     return dict(
-        version=VERSION,
+        version=_version(sequences[0]["profile"]),
         profile=sequences[0]["profile"],
         center=((hi + lo) / 2).tolist(),
         scale=np.maximum((hi - lo) / 2, 0.01).tolist(),
@@ -111,29 +100,46 @@ def rays(height, width):
         ],
         axis=-1,
     )
-    return r / np.linalg.norm(r, axis=-1, keepdims=True)
+    r /= np.linalg.norm(r, axis=-1, keepdims=True)
+    r.setflags(write=False)
+    return r
 
 
 def rgb_scalar(z):
     return np.rint(127.5 * (1 + np.tanh(np.asarray(z) / 2))).astype(np.uint8)
 
 
-def render_frame(sequence, index, stats, height, width=640):
-    if height % 16 or width % 16:
-        raise ValueError("native model geometry must be divisible by16")
-    if stats.get("version") != VERSION or stats.get("profile") != sequence["profile"]:
-        raise ValueError("control statistics device/version mismatch")
-    values = scalar_values(sequence)[index]
-    center = np.asarray(stats["center"])
-    scale = np.asarray(stats["scale"])
+def normalization(stats, width):
+    center, scale = np.asarray(stats["center"]), np.asarray(stats["scale"])
     if (
-        center.shape != values.shape
-        or scale.shape != values.shape
+        center.shape != (width,)
+        or scale.shape != (width,)
         or not np.isfinite(center).all()
         or not np.isfinite(scale).all()
         or np.any(scale <= 0)
     ):
         raise ValueError("invalid control statistics")
+    return center, scale
+
+
+def fill_panel(panel, direction, origin, gripper, band):
+    # The cross product encodes normalized position, not a metric Plucker moment.
+    rh = len(direction)
+    panel[:rh] = np.rint(np.clip((direction + 1) * 127.5, 0, 255)).astype(np.uint8)
+    panel[rh : 2 * rh] = rgb_scalar(np.cross(origin, direction))
+    panel[2 * rh : 2 * rh + band] = rgb_scalar(origin)
+    panel[2 * rh + band :] = rgb_scalar(gripper) if gripper is not None else 127
+
+
+def render_frame(sequence, index, stats, height, width=640, *, camera_rays=None):
+    profile = sequence["profile"]
+    version = _version(profile) if camera_rays is None else FINGER_OPTICAL_VERSION
+    if stats.get("profile") != profile or stats.get("version") != version:
+        raise ValueError("control statistics device/version mismatch")
+    # Only gather this frame's channels, even during a full episode rollout.
+    poses = sequence["poses"][index]
+    values = np.concatenate([poses[:, :3, 3].ravel(), sequence["grippers"][index]])
+    center, scale = normalization(stats, len(values))
     z = (values - center) / scale
     count = len(sequence["roles"])
     edges = np.linspace(0, width, count + 1, dtype=int)
@@ -141,21 +147,9 @@ def render_frame(sequence, index, stats, height, width=640):
     rh = height * 2 // 5
     for e, (left, right) in enumerate(zip(edges[:-1], edges[1:])):
         panel = out[:, left:right]
-        rotation = sequence["poses"][index, e, :3, :3]
+        grid = rays(rh, right - left) if camera_rays is None else camera_rays[e]
+        direction = grid @ poses[e, :3, :3].T
         origin = z[e * 3 : e * 3 + 3]
-        direction = rays(rh, right - left) @ rotation.T
-        panel[:rh] = np.rint(np.clip((direction + 1) * 127.5, 0, 255)).astype(np.uint8)
-        panel[rh : rh * 2] = rgb_scalar(np.cross(origin, direction))
-        pos_end = rh * 2 + max(4, height // 20)
-        panel[rh * 2 : pos_end] = rgb_scalar(origin)
-        if sequence["profile"] == "ego":
-            if e:
-                tips = z[9 + (e - 1) * 15 : 9 + e * 15].reshape(5, 3)
-                tip_edges = np.linspace(0, right - left, 6, dtype=int)
-                for k in range(5):
-                    panel[pos_end:, tip_edges[k] : tip_edges[k + 1]] = rgb_scalar(tips[k])
-            else:
-                panel[pos_end:] = 127
-        else:
-            panel[pos_end:] = rgb_scalar(z[6 + e])
+        gripper = z[count * 3 + e] if e < 2 else None
+        fill_panel(panel, direction, origin, gripper, max(4, height // 20))
     return out

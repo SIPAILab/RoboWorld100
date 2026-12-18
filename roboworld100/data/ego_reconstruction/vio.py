@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .assets import sha256_file
+
 DEFAULT_VIO_IMAGE = os.environ.get("ROBOWORLD100_VIO_IMAGE", "")
 DEFAULT_PIPELINE_SCRIPT = "/app/scripts/pipeline.sh"
 _MANIFEST_NAME = ".vio_manifest.json"
@@ -47,16 +49,6 @@ class VioResult:
     cached: bool
     result: dict[str, Any]
 
-    @property
-    def processed_path(self) -> Path:
-        """Alias describing the processed MCAP in pipeline-oriented code."""
-        return self.mcap_path
-
-    @property
-    def output_mcap(self) -> Path:
-        """Alias retained for callers that name the artifact by its format."""
-        return self.mcap_path
-
 
 class VioPreprocessError(RuntimeError):
     """Raised when Docker VIO preprocessing does not produce valid output."""
@@ -79,14 +71,6 @@ def _sample_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _full_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def build_vio_signature(raw_mcap: str | Path, config: VioConfig) -> dict[str, Any]:
     """Build the location- and mtime-independent cache signature."""
     path = Path(raw_mcap)
@@ -97,7 +81,7 @@ def build_vio_signature(raw_mcap: str | Path, config: VioConfig) -> dict[str, An
     return {
         "input": {
             "size": size,
-            "sha256": _full_sha256(path),
+            "sha256": sha256_file(path),
             "sample_sha256": _sample_sha256(path),
             "sample_bytes": _SAMPLE_BYTES,
         },
@@ -143,7 +127,7 @@ def _atomic_write_manifest(path: Path, signature: dict[str, Any], output_mcap: P
         "signature": signature,
         "output": {
             "size": output_mcap.stat().st_size,
-            "sha256": _full_sha256(output_mcap),
+            "sha256": sha256_file(output_mcap),
         },
     }
     temporary_name: str | None = None
@@ -185,7 +169,7 @@ def _cache_hit(
         or expected_output.get("size") != output_mcap.stat().st_size
     ):
         return None
-    if expected_output.get("sha256") != _full_sha256(output_mcap):
+    if expected_output.get("sha256") != sha256_file(output_mcap):
         return None
     try:
         return _load_success_result(result_path)
@@ -283,10 +267,8 @@ def preprocess_vio(
     raw_path = Path(raw_mcap).expanduser()
     if raw_path.suffix.lower() != ".mcap":
         raise ValueError(f"raw VIO input must have a .mcap suffix: {raw_path}")
-    if not raw_path.exists():
-        raise FileNotFoundError(f"raw VIO input does not exist: {raw_path}")
     if not raw_path.is_file():
-        raise ValueError(f"raw VIO input is not a regular file: {raw_path}")
+        raise FileNotFoundError(f"missing raw VIO input: {raw_path}")
     raw_path = raw_path.resolve()
 
     selected_config = config if config is not None else VioConfig()
@@ -298,12 +280,7 @@ def preprocess_vio(
         raise VioPreprocessError(
             f"resolved VIO output directory escapes output root {root}: {output_dir}"
         )
-    try:
-        output_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as error:
-        raise VioPreprocessError(
-            f"cannot create VIO output directory {output_dir}: {error}"
-        ) from error
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     output_mcap = output_dir / f"{raw_path.stem}_ego_vio.mcap"
     result_path = output_dir / "result.json"
@@ -334,11 +311,6 @@ def preprocess_vio(
                 check=False,
                 shell=False,
             )
-    except FileNotFoundError as error:
-        raise _failure(
-            f"Docker executable {selected_config.docker_executable!r} was not found",
-            log_path,
-        ) from error
     except OSError as error:
         raise _failure(f"could not start Docker VIO preprocessing: {error}", log_path) from error
 
@@ -364,18 +336,3 @@ def preprocess_vio(
             f"could not write VIO cache manifest {manifest_path}: {error}"
         ) from error
     return VioResult(output_mcap, result_path, log_path, False, parsed_result)
-
-
-run_vio_preprocessing = preprocess_vio
-
-
-__all__ = [
-    "DEFAULT_PIPELINE_SCRIPT",
-    "DEFAULT_VIO_IMAGE",
-    "VioConfig",
-    "VioPreprocessError",
-    "VioResult",
-    "build_vio_signature",
-    "preprocess_vio",
-    "run_vio_preprocessing",
-]

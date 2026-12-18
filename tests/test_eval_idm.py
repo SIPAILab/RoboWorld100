@@ -12,8 +12,7 @@ from roboworld100.eval.idm.contracts import (
     selection_sources,
 )
 from roboworld100.eval.idm.evaluate import evaluate_idm
-from roboworld100.eval.idm.groot.infer import compose_endpoint
-from roboworld100.eval.idm.groot.recalibrate import recalibrate_action_grippers
+from roboworld100.eval.idm.groot.infer import compose_endpoint, recalibrate_action_grippers
 
 
 def test_rotation_columns_and_geodesics():
