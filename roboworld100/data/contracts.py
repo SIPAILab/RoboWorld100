@@ -199,9 +199,12 @@ def compose_mosaic(platform, *views):
             canvas[y : y + h, x : x + w] = resize(v, w, h)
         return canvas
     elif platform == "flexiv":
-        if any(v.shape[:2] != (1296, 1600) for v in views):
-            raise ValueError("Flexiv wrist frames must be 1296x1600")
-        return np.hstack([resize(v[8:-8], 320, 256) for v in views])
+        shapes = {v.shape[:2] for v in views}
+        if shapes == {(1296, 1600)}:
+            return np.hstack([resize(v[8:-8], 320, 256) for v in views])
+        if shapes == {(480, 640)}:
+            return np.hstack([letterbox(v, 320, 256) for v in views])
+        raise ValueError("Flexiv wrist frames must be 1296x1600 or 480x640")
     elif platform == "gripper":
         return np.hstack([resize(v, round(v.shape[1] * 256 / v.shape[0]), 256) for v in views])
     elif platform == "finger":

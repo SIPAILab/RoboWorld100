@@ -182,3 +182,80 @@ def test_prepare_resets_entrypoint(model_tmpdir):
     assert "--source-dataset" in subprocess.check_output(args + ["--help"], text=True)
     plan = subprocess.check_output(args + ["--dry-run", "--output", str(out)], text=True)
     assert json.loads(plan)["offset"] == 25 and not out.exists()
+
+
+def test_resets_prepare_supports_release_125_tianji_and_prepared_world_layout(model_tmpdir):
+    import cv2
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from roboworld100.applications.in_model_rl import resets
+
+    source = model_tmpdir / "tianji_release"
+    (source / "meta" / "episodes" / "chunk-000").mkdir(parents=True)
+    (source / "data" / "chunk-000").mkdir(parents=True)
+    (source / "meta" / "info.json").write_text(json.dumps({"total_episodes": 125, "fps": 10}))
+
+    n_frames = 4
+    state30 = np.ones((n_frames, 30), dtype=np.float32) * 0.25
+    ep_rows = []
+    data_rows = []
+    for ep in range(125):
+        split = "training" if ep < 100 else ("evaluation" if ep < 120 else "long_rollout")
+        rec = {
+            "episode_index": ep,
+            "length": n_frames,
+            "split": split,
+            "data/chunk_index": 0,
+            "data/file_index": 0,
+        }
+        for cam in resets.CAMERA_NAMES:
+            prefix = f"videos/observation.images.{cam}"
+            rec.update(
+                {
+                    f"{prefix}/chunk_index": 0,
+                    f"{prefix}/file_index": 0,
+                    f"{prefix}/from_timestamp": 0.0,
+                }
+            )
+        ep_rows.append(rec)
+        for fi in range(n_frames):
+            data_rows.append(
+                {
+                    "episode_index": ep,
+                    "frame_index": fi,
+                    "timestamp": fi / 10.0,
+                    "observation.state": state30[fi].tolist(),
+                }
+            )
+    pq.write_table(
+        pa.Table.from_pylist(ep_rows), source / "meta" / "episodes" / "chunk-000" / "file-000.parquet"
+    )
+    pq.write_table(pa.Table.from_pylist(data_rows), source / "data" / "chunk-000" / "file-000.parquet")
+    for cam in resets.CAMERA_NAMES:
+        vpath = source / f"videos/observation.images.{cam}/chunk-000/file-000.mp4"
+        vpath.parent.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), 10, (960, 540))
+        assert writer.isOpened()
+        try:
+            for _ in range(n_frames):
+                writer.write(np.full((540, 960, 3), 50, np.uint8))
+        finally:
+            writer.release()
+
+    world = model_tmpdir / "world_prepared"
+    for ep in range(100):
+        ep_dir = world / "train" / f"episode_{ep:06d}_000"
+        ep_dir.mkdir(parents=True)
+        np.savez(
+            ep_dir / "episode.npz",
+            video=np.zeros((n_frames, 352, 640, 3), dtype=np.uint8),
+            actions=np.zeros((n_frames - 1, 16), dtype=np.float32),
+            timestamps_ns=np.arange(n_frames, dtype=np.int64) * 100_000_000,
+        )
+
+    out = model_tmpdir / "resets_out"
+    summary = resets.prepare(source, world, out, episodes=2, offset=2)
+    assert summary["episodes"] == 2
+    assert (out / "manifest.json").is_file()
+    assert (out / "episode_000.npz").is_file() and (out / "episode_001.npz").is_file()

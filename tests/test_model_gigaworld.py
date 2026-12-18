@@ -204,3 +204,37 @@ def test_custom_manifest_and_heldout_assignment():
     splits["training"][0]["frames"] = 32
     with pytest.raises(ValueError):
         contracts.validate_manifest(data)
+
+
+def test_flexiv_control_adapter_reads_release_source_action(model_tmpdir):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from roboworld100.data._flexiv import absolute_to_relative_action
+    from roboworld100.models.gigaworld.control_adapter import flexiv_absolute
+
+    n = 5
+    state = np.zeros((n, 30))
+    state[:, [19, 26]] = 1
+    command = np.zeros((n, 16))
+    command[:, [3, 11]] = 1
+    command[:, 0] = np.arange(n) * 0.02
+    relative = absolute_to_relative_action(state, command)[:-1].astype(np.float32)
+    padded_rel = np.vstack([relative, np.zeros((1, 16), np.float32)])
+    parquet = model_tmpdir / "release_flexiv.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "episode_index": [3] * n,
+                "frame_index": list(range(n)),
+                "action": padded_rel.tolist(),
+                "source.action": command.tolist(),
+                "observation.state": state.tolist(),
+                "action_is_valid": [[1.0]] * n,
+            }
+        ),
+        parquet,
+    )
+    row = dict(frames=n, source_episode_index=3, source_path=str(parquet))
+    recovered = flexiv_absolute({}, row, relative)
+    np.testing.assert_allclose(recovered, command[:-1])

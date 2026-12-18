@@ -157,6 +157,16 @@ class UmiAdapter(PlatformDataAdapter):
         ]
 
     def gripper_range(self, planned):
+        release_ranges = {
+            tuple(float(x) for x in src.record["_release_source"]["gripper_range"])
+            for src, _ in planned
+            if isinstance(src.record.get("_release_source"), dict)
+            and "gripper_range" in src.record["_release_source"]
+        }
+        if len(release_ranges) > 1:
+            raise ValueError("multiple UMI release calibrations: specify gripper_range")
+        if release_ranges:
+            return list(release_ranges.pop())
         # A native device calibration takes precedence over a fitted width range.
         roots = {src.path for src, _ in planned if "grippers" in src.record}
         ranges = set()
@@ -210,6 +220,9 @@ class UmiAdapter(PlatformDataAdapter):
         )
 
     def transform(self, fields, source_episode_id, config=None):
+        if "precomputed_actions" in fields:
+            yield from super().transform(fields, source_episode_id, config)
+            return
         times = np.asarray(fields["timestamps_ns"])
         if (
             times.ndim != 1

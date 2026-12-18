@@ -55,7 +55,12 @@ class PlatformDataAdapter(ABC):
     def transform(self, fields, source_episode_id, config=None):
         config = {} if config is None else config
         times = np.asarray(fields["timestamps_ns"])
-        actions = np.asarray(self.actions(fields, config), dtype=np.float32)
+        raw_actions = (
+            fields["precomputed_actions"]
+            if "precomputed_actions" in fields
+            else self.actions(fields, config)
+        )
+        actions = np.asarray(raw_actions, dtype=np.float32)
         video = fields.get("video")
         if video is None:
             views = [fields[key] for key in self.views]
@@ -71,6 +76,8 @@ class PlatformDataAdapter(ABC):
             times,
             str(source_episode_id),
             fields.get("source_indices", np.arange(len(times))),
+            segment_id=int(fields.get("segment_id", 0)),
+            metadata=dict(fields.get("metadata", {})),
         )
 
     def convert(self, source, config):

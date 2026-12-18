@@ -29,6 +29,7 @@ ADAPTERS = {
 }
 _ALIASES = {
     "arx_(sim.)": "simulation",
+    "arx_simulator": "simulation",
     "simulator": "simulation",
     "astribot_t1": "astribot",
     "das_gripper": "gripper",

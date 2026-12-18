@@ -41,6 +41,10 @@ class EgoAdapter(PlatformDataAdapter):
 
     def discover(self, root):
         root = Path(root)
+        from .lerobot import is_release_lerobot
+
+        if is_release_lerobot(root):
+            return super().discover(root)
         mcaps = sorted(root.glob("*.mcap"))
         if mcaps:
             captures = [root / "output" / m.stem / "lerobot" for m in mcaps]
@@ -57,6 +61,8 @@ class EgoAdapter(PlatformDataAdapter):
         return [Source(p.parent.name if p.name == "lerobot" else p.name, p) for p in captures]
 
     def read(self, source, config):
+        if "episode_index" in source.record and "data/chunk_index" in source.record:
+            return super().read(source, config)
         import cv2
         import pyarrow.parquet as pq
 
@@ -111,6 +117,9 @@ class EgoAdapter(PlatformDataAdapter):
         return np.asarray(fields["action"])[:-1]
 
     def transform(self, fields, source_episode_id, config=None):
+        if "precomputed_actions" in fields:
+            yield from super().transform(fields, source_episode_id, config)
+            return
         times = fields["timestamps_ns"]
         n = len(times)
         if len(fields["camera2"]) != n or np.shape(fields["action"]) != (n, self.action_dim):

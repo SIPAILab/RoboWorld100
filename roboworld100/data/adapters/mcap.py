@@ -90,9 +90,19 @@ class DasAdapter(PlatformDataAdapter):
     topics: dict
 
     def discover(self, root):
-        return [Source(path.name, path) for path in sorted(Path(root).glob("*.mcap"))]
+        root = Path(root)
+        mcaps = sorted(root.glob("*.mcap"))
+        if mcaps:
+            return [Source(path.name, path) for path in mcaps]
+        from .lerobot import is_lerobot_dataset
+
+        if is_lerobot_dataset(root):
+            return super().discover(root)
+        return []
 
     def read(self, source, config):
+        if source.path.is_dir():
+            return super().read(source, config)
         import av
         from mcap.reader import make_reader
 

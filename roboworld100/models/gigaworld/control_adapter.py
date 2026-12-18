@@ -58,16 +58,18 @@ def flexiv_absolute(task, row, relative):
         path = Path(task["source_root"]) / path
     if path.suffix != ".parquet":
         raise ValueError("Flexiv source_path must identify original parquet")
-    columns = ["episode_index", "frame_index", "action", "observation.state", "action_is_valid"]
+    schema_names = set(pq.read_schema(path).names)
+    action_col = "source.action" if "source.action" in schema_names else "action"
+    columns = ["episode_index", "frame_index", action_col, "observation.state", "action_is_valid"]
     rows = pq.read_table(
         path, columns=columns, filters=[("episode_index", "=", source_id)]
     ).to_pylist()
     rows.sort(key=lambda r: r["frame_index"])
     if len(rows) != row["frames"] or [r["frame_index"] for r in rows] != list(range(row["frames"])):
         raise ValueError("Flexiv original episode/frame identities do not match canonical RGB")
-    if any(not r["action_is_valid"] for r in rows):
+    if any(not np.all(np.asarray(r["action_is_valid"]) > 0) for r in rows):
         raise ValueError("invalid Flexiv source action")
-    raw = np.asarray([r["action"] for r in rows], dtype=np.float64)
+    raw = np.asarray([r[action_col] for r in rows], dtype=np.float64)
     state = np.asarray([r["observation.state"] for r in rows], dtype=np.float64)
     reconstructed = absolute_to_relative_action(state, raw)[:-1].astype(np.float32)
     if relative.shape != reconstructed.shape or not np.allclose(

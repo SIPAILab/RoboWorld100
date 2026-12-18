@@ -11,6 +11,7 @@ import yaml
 from roboworld100 import load_platforms
 from roboworld100.data.adapters import get_adapter, list_adapters
 from roboworld100.data.calibration import NormalizationStats
+from roboworld100.data.prepare import plan_sources, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -224,15 +225,16 @@ def test_prepare_simulation_from_hdf5():
         )
 
 
-def write_video(path, levels, fps):
+def write_video(path, levels, fps, size=(32, 24)):
     import cv2
 
+    w, h = size
     path.parent.mkdir(parents=True, exist_ok=True)
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (32, 24))
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
     assert writer.isOpened()
     try:
         for level in levels:
-            writer.write(np.full((24, 32, 3), level, np.uint8))
+            writer.write(np.full((h, w, 3), level, np.uint8))
     finally:
         writer.release()
 
@@ -339,3 +341,275 @@ def test_native_aloha_shared_shard_offsets():
         (ep,) = adapter.convert(second, {})
         np.testing.assert_equal(ep.actions, states[4:])
         np.testing.assert_allclose(ep.video[:, 200, 320, 0], [100, 140, 180], atol=7)
+
+
+def _write_release_lerobot(
+    root,
+    platform,
+    fps,
+    action_dim,
+    cameras,
+    episodes,
+    *,
+    sources_meta=None,
+    action_is_valid=False,
+    bad_action_valid=False,
+):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    (root / "meta" / "episodes" / "chunk-000").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "chunk-000").mkdir(parents=True, exist_ok=True)
+    info = {
+        "codebase_version": "v3.0",
+        "robot_type": platform,
+        "fps": fps,
+        "total_episodes": len(episodes),
+        "features": {
+            f"observation.images.{cam}": {"dtype": "video", "shape": [h, w, 3]}
+            for cam, (w, h) in cameras.items()
+        },
+    }
+    (root / "meta" / "info.json").write_text(json.dumps(info))
+    (root / "meta" / "roboworld100.json").write_text(json.dumps({"task_id": "999"}))
+    if sources_meta is not None:
+        (root / "meta" / "roboworld100_sources.json").write_text(json.dumps(sources_meta))
+
+    ep_rows = []
+    for ep in episodes:
+        ep_idx = ep["episode_index"]
+        n = ep["length"]
+        actions = np.full((n, action_dim), ep_idx + 1.0, dtype=np.float32)
+        actions[-1] = 0.0
+        valid = [True] * (n - 1) + [False]
+        if bad_action_valid:
+            valid[-1] = True
+        ts = [i / fps for i in range(n)]
+        src_ns = [ep.get("t0_ns", 1_000_000_000) + round(i * 1e9 / fps) for i in range(n)]
+        src_idx = [ep.get("idx0", 0) + i * ep.get("idx_step", 1) for i in range(n)]
+        cols = {
+            "episode_index": [ep_idx] * n,
+            "frame_index": list(range(n)),
+            "timestamp": ts,
+            "action": actions.tolist(),
+            "action_valid": valid,
+            "source_timestamp_ns": src_ns,
+            "source_frame_index": src_idx,
+            "segment_id": [ep.get("segment_id", 0)] * n,
+        }
+        if action_is_valid:
+            cols["action_is_valid"] = [[1.0]] * n
+        pq.write_table(pa.table(cols), root / "data" / "chunk-000" / f"file-{ep_idx:03d}.parquet")
+        rec = {
+            "episode_index": ep_idx,
+            "length": n,
+            "source_episode_id": ep["source_episode_id"],
+            "split": ep["split"],
+            "segment_id": ep.get("segment_id", 0),
+            "data/chunk_index": 0,
+            "data/file_index": ep_idx,
+        }
+        for cam, (w, h) in cameras.items():
+            prefix = f"videos/observation.images.{cam}"
+            levels = [20 + 20 * i for i in range(n)]
+            write_video(
+                root / prefix / "chunk-000" / f"file-{ep_idx:03d}.mp4",
+                levels,
+                fps,
+                size=(w, h),
+            )
+            rec.update(
+                {
+                    f"{prefix}/chunk_index": 0,
+                    f"{prefix}/file_index": ep_idx,
+                    f"{prefix}/from_timestamp": 0.0,
+                }
+            )
+        ep_rows.append(rec)
+    pq.write_table(
+        pa.Table.from_pylist(ep_rows), root / "meta" / "episodes" / "chunk-000" / "file-000.parquet"
+    )
+
+
+def test_arx_simulator_alias():
+    assert get_adapter("ARX_Simulator").platform == "simulation"
+    assert get_adapter("arx_simulator").platform == "simulation"
+
+
+@pytest.mark.parametrize(
+    "platform,cameras,expected_shape,multi_seg,extra_meta",
+    [
+        ("aloha", {"front": (64, 36), "left": (32, 18), "right": (32, 18)}, (544, 640, 3), False, {}),
+        ("astribot", {"head_left": (64, 36), "left": (32, 18), "right": (32, 18)}, (544, 640, 3), False, {}),
+        ("tianji", {"left_eye": (96, 54), "right_eye": (96, 54), "left_wrist": (96, 54), "right_wrist": (96, 54)}, (352, 640, 3), False, {}),
+        ("simulation", {"cam_head": (64, 48), "cam_left_wrist": (64, 48), "cam_right_wrist": (64, 48)}, (544, 640, 3), False, {}),
+        ("flexiv", {"left_gripper_camera_0": (640, 480), "right_gripper_camera_0": (640, 480)}, (256, 640, 3), False, {"action_is_valid": True}),
+        ("gripper", {"left_image": (160, 130), "right_image": (160, 130)}, (256, 630, 3), True, {}),
+        (
+            "finger",
+            {"cam1_image": (160, 130), "cam4_image": (160, 130), "finger1_image": (160, 130), "finger2_image": (160, 130)},
+            (520, 640, 3),
+            False,
+            {
+                "camera_calibration": [
+                    {
+                        "topic": f"/robot{i}/sensor/camera0/camera_info",
+                        "model": "ds",
+                        "width": 1600,
+                        "height": 1300,
+                        "parameters": [800.0, 800.0, 800.0, 650.0, 0.05, 0.45],
+                    }
+                    for i in (1, 2)
+                ]
+            },
+        ),
+        ("umi_single", {"camera0": (224, 224)}, (224, 224, 3), False, {"gripper_range": [0.0, 0.09], "idx0": 100, "idx_step": 4}),
+        ("ego", {"camera2": (160, 130)}, (520, 640, 3), True, {}),
+    ],
+)
+def test_release_lerobot_v3_prepare_all_platforms(
+    platform, cameras, expected_shape, multi_seg, extra_meta
+):
+    adapter = get_adapter(platform)
+    episodes = [
+        {
+            "episode_index": 0,
+            "length": 3,
+            "source_episode_id": "src_train_0",
+            "split": "training",
+            "segment_id": 0,
+            "idx0": extra_meta.get("idx0", 0),
+            "idx_step": extra_meta.get("idx_step", 1),
+        },
+        {
+            "episode_index": 1,
+            "length": 3,
+            "source_episode_id": "src_train_0" if multi_seg else "src_train_1",
+            "split": "training",
+            "segment_id": 1 if multi_seg else 0,
+            "idx0": extra_meta.get("idx0", 0),
+            "idx_step": extra_meta.get("idx_step", 1),
+        },
+        {
+            "episode_index": 2,
+            "length": 3,
+            "source_episode_id": "src_eval_0",
+            "split": "evaluation",
+            "segment_id": 0,
+            "idx0": extra_meta.get("idx0", 0),
+            "idx_step": extra_meta.get("idx_step", 1),
+        },
+        {
+            "episode_index": 3,
+            "length": 3,
+            "source_episode_id": "src_lr_0",
+            "split": "long_rollout",
+            "segment_id": 0,
+            "idx0": extra_meta.get("idx0", 0),
+            "idx_step": extra_meta.get("idx_step", 1),
+        },
+    ]
+    sources_meta = []
+    for ep in episodes:
+        entry = {"episode_index": ep["episode_index"]}
+        if "camera_calibration" in extra_meta:
+            entry["camera_calibration"] = extra_meta["camera_calibration"]
+        if "gripper_range" in extra_meta:
+            entry["gripper_range"] = extra_meta["gripper_range"]
+        sources_meta.append(entry)
+
+    counts = {"train": 1 if multi_seg else 2, "eval": 1, "long_rollout": 1}
+    with tempfile.TemporaryDirectory() as temp:
+        raw, out = Path(temp) / "raw", Path(temp) / "prepared"
+        _write_release_lerobot(
+            raw,
+            platform,
+            adapter.fps,
+            adapter.action_dim,
+            cameras,
+            episodes,
+            sources_meta=sources_meta,
+            action_is_valid=extra_meta.get("action_is_valid", False),
+        )
+        planned = plan_sources(adapter, raw, counts, seed=1)
+        assert [s.record["episode_index"] for s, _ in planned] == [0, 1, 2, 3]
+        assert [sp for _, sp in planned] == ["train", "train", "eval", "long_rollout"]
+        exported = prepare(adapter, planned, out, {"dataset_id": f"{platform}/test"})
+        assert exported == 4
+        manifest = json.loads((out / "episodes.json").read_text())
+        assert [row["split"] for row in manifest] == ["train", "train", "eval", "long_rollout"]
+        if multi_seg:
+            assert manifest[0]["segment_id"] == 0 and manifest[1]["segment_id"] == 1
+            assert manifest[0]["source_episode_id"] == manifest[1]["source_episode_id"]
+        first_dir = out / manifest[0]["path"]
+        meta = json.loads((first_dir / "metadata.json").read_text())
+        with np.load(first_dir / "episode.npz", allow_pickle=False) as archive:
+            assert archive["video"].shape == (3, *expected_shape)
+            assert archive["actions"].shape == (2, adapter.action_dim)
+            np.testing.assert_allclose(archive["actions"], 1.0)
+            if platform == "umi_single":
+                np.testing.assert_array_equal(archive["source_frame_indices"], [100, 104, 108])
+            if platform == "flexiv":
+                assert not archive["video"][:, :8].any() and not archive["video"][:, -8:].any()
+        if platform == "finger":
+            assert meta["camera_calibration"] == extra_meta["camera_calibration"]
+        if platform == "umi_single":
+            assert meta["gripper_range"] == [0.0, 0.09]
+        if platform == "simulation":
+            assert meta["source_views"] == ["cam_head", "cam_left_wrist", "cam_right_wrist"]
+        if platform == "flexiv":
+            assert meta["source_views"] == ["left_gripper_camera_0", "right_gripper_camera_0"]
+            assert Path(meta["source_path"]).is_file() and meta["source_episode_index"] == 0
+        if platform == "ego":
+            assert meta["lerobot_episode_index"] == 0
+
+
+def test_release_lerobot_v3_rejects_cross_split_leak_duplicate_segment_and_bad_valid():
+    adapter = get_adapter("ego")
+    cams = {"camera2": (160, 130)}
+    with tempfile.TemporaryDirectory() as temp:
+        leak = Path(temp) / "leak"
+        _write_release_lerobot(
+            leak,
+            "ego",
+            15,
+            57,
+            cams,
+            [
+                {"episode_index": 0, "length": 3, "source_episode_id": "dup", "split": "training", "segment_id": 0},
+                {"episode_index": 1, "length": 3, "source_episode_id": "dup", "split": "evaluation", "segment_id": 1},
+            ],
+        )
+        with pytest.raises(ValueError, match="occurs in"):
+            plan_sources(adapter, leak, {"train": 1, "eval": 1, "long_rollout": 0}, seed=0)
+
+        dup_seg = Path(temp) / "dup_seg"
+        _write_release_lerobot(
+            dup_seg,
+            "ego",
+            15,
+            57,
+            cams,
+            [
+                {"episode_index": 0, "length": 3, "source_episode_id": "same", "split": "training", "segment_id": 0},
+                {"episode_index": 1, "length": 3, "source_episode_id": "same", "split": "training", "segment_id": 0},
+            ],
+        )
+        with pytest.raises(ValueError, match="ambiguous duplicate"):
+            plan_sources(adapter, dup_seg, {"train": 1, "eval": 0, "long_rollout": 0}, seed=0)
+
+        bad_valid = Path(temp) / "bad_valid"
+        _write_release_lerobot(
+            bad_valid,
+            "ego",
+            15,
+            57,
+            cams,
+            [
+                {"episode_index": 0, "length": 3, "source_episode_id": "ok", "split": "training", "segment_id": 0},
+            ],
+            bad_action_valid=True,
+        )
+        (src,) = adapter.discover(bad_valid)
+        with pytest.raises(ValueError, match="action_valid"):
+            list(adapter.convert(src, {}))

@@ -64,24 +64,34 @@ def _source_rows(root, offset, episodes):
     import pyarrow.parquet as pq
 
     info = json.loads((root / "meta/info.json").read_text())
-    if int(info["total_episodes"]) != 100 or float(info["fps"]) != 10.0:
+    if float(info["fps"]) != 10.0:
+        raise ValueError("reset-state LeRobot corpus must run at 10Hz")
+
+    all_rows = []
+    for path in sorted((root / "meta/episodes").glob("chunk-*/file-*.parquet")):
+        all_rows.extend(pq.read_table(path).to_pylist())
+    has_splits = bool(all_rows) and any("split" in row for row in all_rows)
+    if not has_splits and int(info["total_episodes"]) != 100:
         raise ValueError("reset-state LeRobot corpus must contain 100 episodes at 10Hz")
 
     metadata = {}
-    for path in sorted((root / "meta/episodes").glob("chunk-*/file-*.parquet")):
-        for row in pq.read_table(path).to_pylist():
-            ep = int(row["episode_index"])
-            if ep in metadata:
-                raise ValueError(f"duplicate source metadata for episode {ep}")
-            metadata[ep] = row
+    for row in all_rows:
+        if has_splits and str(row.get("split", "")).strip().lower() not in {"train", "training"}:
+            continue
+        ep = int(row["episode_index"])
+        if ep in metadata:
+            raise ValueError(f"duplicate source metadata for episode {ep}")
+        metadata[ep] = row
     if set(metadata) != set(range(100)):
-        raise ValueError("source image metadata must contain episodes 0..99 exactly once")
+        raise ValueError("source image metadata must contain training episodes 0..99 exactly once")
 
     grouped = {ep: [] for ep in metadata}
     columns = ["episode_index", "frame_index", "timestamp", "observation.state"]
     for path in sorted((root / "data").glob("chunk-*/file-*.parquet")):
         for row in pq.read_table(path, columns=columns).to_pylist():
-            grouped[int(row["episode_index"])].append(row)
+            ep = int(row["episode_index"])
+            if ep in grouped:
+                grouped[ep].append(row)
 
     selected = {}
     for ep, rows in grouped.items():
@@ -129,7 +139,13 @@ def prepare(source_dataset, world_data, output, episodes=100, offset=25):
         raise ValueError("Expected 1–100 episodes and a nonnegative offset")
     if output.exists():
         raise FileExistsError("use a new output directory")
-    world = [Path(world_data) / f"episodes/episode_{ep:06d}.npz" for ep in range(100)]
+    world_root = Path(world_data)
+    if (world_root / "episodes").is_dir():
+        world = [world_root / f"episodes/episode_{ep:06d}.npz" for ep in range(100)]
+    elif (world_root / "train").is_dir():
+        world = [world_root / f"train/episode_{ep:06d}_000/episode.npz" for ep in range(100)]
+    else:
+        world = [world_root / f"episodes/episode_{ep:06d}.npz" for ep in range(100)]
     for path in world:
         if not path.is_file():
             raise FileNotFoundError(f"Cosmos reset corpus is incomplete: {path}")

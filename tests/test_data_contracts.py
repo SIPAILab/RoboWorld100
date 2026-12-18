@@ -136,3 +136,16 @@ def test_model_canvas_preserves_acquisition_mosaic_and_reflects_bottom_right():
             np.testing.assert_array_equal(result[:, :, w], video[:, :, w - 2])
         if h < final_h:
             np.testing.assert_array_equal(result[:, h], video[:, h - 2])
+
+
+def test_flexiv_480x640_letterbox_and_shape_validation():
+    left = solid(480, 640, 42)
+    right = solid(480, 640, 84)
+    mosaic = compose_mosaic("flexiv", left, right)
+    assert mosaic.shape == (256, 640, 3)
+    assert not mosaic[:8].any() and not mosaic[-8:].any()
+    assert (mosaic[8:248, :320] == 42).all() and (mosaic[8:248, 320:] == 84).all()
+    with pytest.raises(ValueError, match="1296x1600 or 480x640"):
+        compose_mosaic("flexiv", solid(1296, 1600, 1), solid(480, 640, 1))
+    with pytest.raises(ValueError, match="1296x1600 or 480x640"):
+        compose_mosaic("flexiv", solid(360, 640, 1), solid(360, 640, 1))

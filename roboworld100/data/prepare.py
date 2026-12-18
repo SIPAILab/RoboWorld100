@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from .adapters import get_adapter
+from .adapters.lerobot import normalize_release_split
 from .calibration import fit_normalization
 from .splits import DEFAULT_COUNTS, assert_disjoint_splits, assign_splits
 
@@ -62,12 +63,25 @@ def plan_sources(adapter, root, counts, seed):
             batch = adapter.discover(folders[0])
             pools[split] = [src.episode_id for src in batch]
             sources.extend(batch)
+    release_splits = []
     if pools:
         pools = {key: pools.get(key, []) for key in DEFAULT_COUNTS}
         assert_disjoint_splits(pools)
     else:
         sources = adapter.discover(root)
-        if (
+        release_splits = [
+            normalize_release_split(src.record["split"])
+            for src in sources
+            if "split" in src.record
+        ]
+        if release_splits:
+            if len(release_splits) != len(sources):
+                raise ValueError("inconsistent split metadata across LeRobot episodes")
+            pools = {key: [] for key in DEFAULT_COUNTS}
+            for src, split in zip(sources, release_splits, strict=True):
+                pools[split].append(src.episode_id)
+            assert_disjoint_splits(pools)
+        elif (
             adapter.platform == "simulation"
             and counts == DEFAULT_COUNTS
             and sources
@@ -77,7 +91,7 @@ def plan_sources(adapter, root, counts, seed):
             boundary = max(100, len(ids) - 50)
             pools = dict(train=ids[:boundary], eval=ids[boundary:-10], long_rollout=ids[-10:])
         # The benchmark's 170-episode LeRobot task has fixed eligibility pools.
-        if (
+        elif (
             len(sources) == 170
             and adapter.platform in {"aloha", "tianji", "astribot", "flexiv"}
             and [src.record.get("episode_index") for src in sources] == list(range(170))
@@ -93,8 +107,25 @@ def plan_sources(adapter, root, counts, seed):
     by_id = defaultdict(list)
     for source in sources:
         by_id[source.episode_id].append(source)
-    if any(len(group) > 1 for group in by_id.values()) and adapter.platform != "umi_single":
-        raise ValueError("ambiguous duplicate source episode identity")
+    for group in by_id.values():
+        if len(group) <= 1 or adapter.platform == "umi_single":
+            continue
+        seg_ids = [src.record.get("segment_id") for src in group]
+        if any(seg is None for seg in seg_ids) or len(set(seg_ids)) != len(seg_ids):
+            raise ValueError("ambiguous duplicate source episode identity")
+    if release_splits:
+        if set(counts) != set(DEFAULT_COUNTS) or any(
+            type(n) is not int or n < 0 for n in counts.values()
+        ):
+            raise ValueError("expected nonnegative counts for train, eval, long_rollout")
+        if all(len(set(pools[split])) == counts[split] for split in DEFAULT_COUNTS):
+            ordered = {split: list(dict.fromkeys(pools[split])) for split in DEFAULT_COUNTS}
+            return [
+                (src, split)
+                for split in DEFAULT_COUNTS
+                for k in ordered[split]
+                for src in by_id[k]
+            ]
     assignment = assign_splits(by_id, counts=counts, seed=seed, pools=pools or None)
     return [(src, split) for k, split in assignment.items() for src in by_id[k]]
 
