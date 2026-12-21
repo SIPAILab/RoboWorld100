@@ -1,6 +1,6 @@
 # Checkpoints and data
 
-The repository contains code, catalog entries, recipes, and published results. The public link for the benchmark trajectories will appear on the [release landing page](../README.md). Trained RoboWorld100 world-model, IDM, and task policy weights are not publicly redistributed at this time; train them locally with the provided recipes or point the environment variables below to your local checkpoints. Use the root variables from [.env.example](../.env.example) to keep local data, weights, outputs, and upstream sources separate.
+The repository contains code, catalog entries, recipes, and published results. The 104-setting benchmark trajectories are publicly hosted on [HuggingFace (`SIPAILab/RoboWorld100`)](https://huggingface.co/datasets/SIPAILab/RoboWorld100) ([release landing page](../README.md)). Trained RoboWorld100 world-model, IDM, and task policy weights are not publicly redistributed at this time; train them locally with the provided recipes or point the environment variables below to your local checkpoints. Use the root variables from [.env.example](../.env.example) to keep local data, weights, outputs, and upstream sources separate.
 
 ## Local layout
 
@@ -33,7 +33,7 @@ The checkpoint tree is a local convention. Point `--checkpoint` or the relevant 
 
 | Artifact | Availability | Consumer and required contents |
 | --- | --- | --- |
-| 104-setting human-play dataset | Benchmark HuggingFace upload pending | Native or prepared episodes, source IDs, split assignments and training statistics. [Split contract](../catalog/splits/README.md) |
+| 104-setting human-play dataset | Public on [HuggingFace (`SIPAILab/RoboWorld100`)](https://huggingface.co/datasets/SIPAILab/RoboWorld100) | LeRobot v3.0 release trajectories across all 104 settings (9 platforms), with frozen split assignments, source IDs, and training statistics. [Split contract](../catalog/splits/README.md) |
 | Nine frozen platform IDMs | Train locally (not publicly distributed) | Seven SigLIP2 platform heads and two GR00T-Dreams models. Set the nine `RW100_*_IDM` paths and `RW100_SIGLIP2_ENCODER`. Finger and Gripper also require their statistics and Ego requires its detector. [Paths and SHA-256 digests](../configs/eval/idm.yaml) |
 | Adapted world-model checkpoints | Train locally (not publicly distributed) | Cosmos Nano, Cosmos Edge and DreamDojo-2B for all supported platforms, GigaWorld-1 for non-Ego. Keep base assets and training normalizers with the native checkpoint. [Backbone requirements](../configs/models/README.md) |
 | $\pi_{0.5}$ base and task policies | Upstream base available; fine-tune locally | Closed-loop runs need the task policy and its processors with both Tianji wrist inputs. Pass the local snapshot via `--policy-ckpt`. [Base model card](https://huggingface.co/lerobot/pi05_base) |
@@ -57,7 +57,7 @@ export ROBOWORLD100_ASSETS_ROOT="$ROBOWORLD100_CHECKPOINT_ROOT"
 python -c 'from roboworld100.data.ego_reconstruction.assets import verify_assets; errors = verify_assets(); raise SystemExit("\n".join(errors) if errors else 0)'
 ```
 
-For forthcoming uploads, match the published revision and verify its supplied digest list once available. When evaluating pairs, the reader also checks any declared archive and decoded-frame hashes. [Evaluation protocol](evaluation_protocol.md)
+When downloading from [SIPAILab/RoboWorld100](https://huggingface.co/datasets/SIPAILab/RoboWorld100), pin the dataset revision and verify any supplied digest list. When evaluating pairs, the reader also checks any declared archive and decoded-frame hashes. [Evaluation protocol](evaluation_protocol.md)
 
 ## In-model RL assets and identities
 

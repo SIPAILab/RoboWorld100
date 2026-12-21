@@ -34,9 +34,10 @@
 </p>
 
 <p>
+  <a href="https://arxiv.org/abs/2612.11069"><img src="https://img.shields.io/badge/ICLR-2027-4B44CE?style=flat-square" alt="Accepted to ICLR 2027" /></a>
   <a href="https://boardersmoved.github.io/roboworld100-page/"><img src="https://img.shields.io/badge/Project_Page-RoboWorld100-0F766E?style=flat-square&logo=googlechrome&logoColor=white" alt="Project Page" /></a>
   <a href="https://arxiv.org/abs/2612.11069"><img src="https://img.shields.io/badge/Paper-arXiv%3A_2612.11069-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="Paper on arXiv (2612.11069)" /></a>
-  <img src="https://img.shields.io/badge/Dataset-HuggingFace_(Pending)-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Dataset" />
+  <a href="https://huggingface.co/datasets/SIPAILab/RoboWorld100"><img src="https://img.shields.io/badge/Dataset-HuggingFace-FFD21E?style=flat-square&logo=huggingface&logoColor=black" alt="Dataset on HuggingFace (SIPAILab/RoboWorld100)" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2563EB?style=flat-square" alt="License" /></a>
   <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
 </p>
@@ -58,10 +59,10 @@
 
 ## News and Release Status
 
+- [x] **Accepted to ICLR 2027!** Read the paper on [arXiv (2612.11069)](https://arxiv.org/abs/2612.11069).
+- [x] **HuggingFace Dataset Released**: Download all 104 human-play settings (~13,000 episodes) in LeRobot v3.0 format from [HuggingFace (`SIPAILab/RoboWorld100`)](https://huggingface.co/datasets/SIPAILab/RoboWorld100) ([Data and external assets guide](docs/checkpoints_and_data.md)).
 - [x] **Codebase & Benchmark Release (`v0.1.0`)**: Released the full RoboWorld100 software suite—9-platform data preparation, Ego 6-camera hand reconstruction, 4 world-model adapters with pinned upstream patches, 3-axis & long-horizon evaluation, matched-budget play ablation, closed-loop $\pi_{0.5}$ policy evaluation, and the full In-Model RL (Reference-KL SAC + DSRL) trainer.
-- [x] Read the **paper** on [arXiv (2612.11069)](https://arxiv.org/abs/2612.11069).
 - [x] Explore all 104 settings and watch video rollouts on the [**project page**](https://boardersmoved.github.io/roboworld100-page/).
-- [ ] **HuggingFace Dataset**: 104-setting human-play trajectories (~13,000 episodes) are pending upload ([Data and external assets guide](docs/checkpoints_and_data.md)).
 
 ## Overview
 
@@ -195,14 +196,15 @@ RoboWorld100/
 
 ## Citation
 
-If you use RoboWorld100 in your research, please cite [our paper](https://arxiv.org/abs/2612.11069). For the software citation, see [CITATION.cff](CITATION.cff).
+If you use RoboWorld100 in your research, please cite [our ICLR 2027 paper](https://arxiv.org/abs/2612.11069). For the software citation, see [CITATION.cff](CITATION.cff).
 
 ```bibtex
-@misc{gong2026roboworld100,
+@inproceedings{gong2027roboworld100,
   title = {{RoboWorld100}: Learning and Evaluating Robot World Models from Diverse Play},
   author = {Haowen Gong and Qiming Qiu and Mazeyu Ji and Zhongyuan Bao and Zijian Wu and
             Kaiyan Xiao and Zhe Cheng and Shengzhe Gan and Xinglei Yu and Fangneng Zhan},
-  year = {2026},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year = {2027},
   eprint = {2612.11069},
   archivePrefix = {arXiv},
   primaryClass = {cs.RO},

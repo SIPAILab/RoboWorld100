@@ -36,3 +36,43 @@ authors:
 version: 0.1.0
 url: https://roboworld100.github.io/
 license: Apache-2.0
+preferred-citation:
+  type: conference-paper
+  title: 'RoboWorld100: Learning and Evaluating Robot World Models from Diverse Play'
+  collection-title: International Conference on Learning Representations (ICLR)
+  year: 2027
+  url: https://arxiv.org/abs/2612.11069
+  identifiers:
+  - type: other
+    value: arXiv:2612.11069
+  authors:
+  - given-names: Haowen
+    family-names: Gong
+    affiliation: Shanghai Jiao Tong University
+  - given-names: Qiming
+    family-names: Qiu
+    affiliation: Fudan University
+  - given-names: Mazeyu
+    family-names: Ji
+    affiliation: Simate
+  - given-names: Zhongyuan
+    family-names: Bao
+    affiliation: Fudan University
+  - given-names: Zijian
+    family-names: Wu
+    affiliation: Nanjing University
+  - given-names: Kaiyan
+    family-names: Xiao
+    affiliation: Tongji University
+  - given-names: Zhe
+    family-names: Cheng
+    affiliation: Tongji University
+  - given-names: Shengzhe
+    family-names: Gan
+    affiliation: Southern University of Science and Technology
+  - given-names: Xinglei
+    family-names: Yu
+    affiliation: Fudan University
+  - given-names: Fangneng
+    family-names: Zhan
+    affiliation: The Hong Kong University of Science and Technology
